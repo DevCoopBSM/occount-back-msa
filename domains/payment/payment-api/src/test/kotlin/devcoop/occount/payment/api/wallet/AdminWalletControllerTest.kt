@@ -4,8 +4,19 @@ import devcoop.occount.payment.api.support.ApiAdviceHandler
 import devcoop.occount.payment.application.output.ChargeLogRepository
 import devcoop.occount.payment.application.output.WalletRepository
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogQueryService
+import devcoop.occount.payment.application.query.wallet.AdminWalletQueryService
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeWalletUseCase
 import devcoop.occount.payment.application.usecase.wallet.admincharge.WalletChargeProcessor
+import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductWalletUseCase
+import devcoop.occount.payment.application.usecase.wallet.admindeduct.WalletDeductProcessor
+import devcoop.occount.core.common.auth.AuthPrincipal
+import org.springframework.core.MethodParameter
+import org.springframework.http.MediaType
+import org.springframework.web.bind.support.WebDataBinderFactory
+import org.springframework.web.context.request.NativeWebRequest
+import org.springframework.web.method.support.HandlerMethodArgumentResolver
+import org.springframework.web.method.support.ModelAndViewContainer
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import devcoop.occount.payment.domain.wallet.ChargeLog
 import devcoop.occount.payment.domain.wallet.ChargeReason
 import devcoop.occount.payment.domain.wallet.PointTransaction
@@ -32,17 +43,26 @@ class AdminWalletControllerTest {
             .build()
         return MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(ApiAdviceHandler())
-            .setCustomArgumentResolvers(PageableHandlerMethodArgumentResolver())
+            .setCustomArgumentResolvers(PageableHandlerMethodArgumentResolver(), FixedAdminResolver())
             .setMessageConverters(JacksonJsonHttpMessageConverter(objectMapper))
             .build()
     }
 
-    private fun controller(logs: List<ChargeLog>): AdminWalletController {
+    private fun controller(
+        logs: List<ChargeLog> = emptyList(),
+        wallets: List<Wallet> = emptyList(),
+    ): AdminWalletController {
         val chargeLogRepository = FakeChargeLogRepository(logs)
+        val walletRepository = InMemoryWalletRepository(wallets)
         val useCase = AdminChargeWalletUseCase(
-            WalletChargeProcessor(NoopWalletRepository(), chargeLogRepository),
+            WalletChargeProcessor(walletRepository, chargeLogRepository),
         )
-        return AdminWalletController(useCase, AdminChargeLogQueryService(chargeLogRepository))
+        return AdminWalletController(
+            useCase,
+            AdminChargeLogQueryService(chargeLogRepository),
+            AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, chargeLogRepository)),
+            AdminWalletQueryService(walletRepository),
+        )
     }
 
     private fun chargeLog(chargeId: Long, chargedBy: Long? = 99L): ChargeLog = ChargeLog(
@@ -108,6 +128,73 @@ class AdminWalletControllerTest {
             .andExpect(jsonPath("$.charges[0].charge_id").value(3))
     }
 
+    @Test
+    fun `findWalletPoints returns snake_case wallets sorted by point desc`() {
+        val wallets = listOf(Wallet(1L, 300), Wallet(2L, 1000), Wallet(3L, 0))
+        val mockMvc = mockMvc(controller(wallets = wallets))
+
+        mockMvc.perform(get("/wallet/admin/points").param("sort", "point,desc"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.wallets.length()").value(3))
+            .andExpect(jsonPath("$.wallets[0].user_id").value(2))
+            .andExpect(jsonPath("$.wallets[0].point").value(1000))
+            .andExpect(jsonPath("$.total_count").value(3))
+            .andExpect(jsonPath("$.page_size").value(100))
+    }
+
+    @Test
+    fun `findWalletPoints ignores non-whitelisted sort field and uses userId asc`() {
+        val wallets = listOf(Wallet(2L, 300), Wallet(1L, 1000))
+        val mockMvc = mockMvc(controller(wallets = wallets))
+
+        mockMvc.perform(get("/wallet/admin/points").param("sort", "version,desc"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.wallets[0].user_id").value(1))
+    }
+
+    @Test
+    fun `deductWallets returns snake_case report with partial failure`() {
+        val wallets = listOf(Wallet(1L, 1000), Wallet(2L, 100))
+        val mockMvc = mockMvc(controller(wallets = wallets))
+
+        mockMvc.perform(
+            post("/wallet/admin/deduct")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"user_ids":[1,2],"amount":500,"reason":"오충전 회수"}"""),
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.deducted_count").value(1))
+            .andExpect(jsonPath("$.failed_count").value(1))
+            .andExpect(jsonPath("$.results[0].user_id").value(1))
+            .andExpect(jsonPath("$.results[0].status").value("DEDUCTED"))
+            .andExpect(jsonPath("$.results[1].status").value("FAILED"))
+            .andExpect(jsonPath("$.results[1].message").value("INSUFFICIENT_POINTS"))
+    }
+
+    @Test
+    fun `deductWallets rejects non-positive amount`() {
+        val mockMvc = mockMvc(controller(wallets = listOf(Wallet(1L, 1000))))
+
+        mockMvc.perform(
+            post("/wallet/admin/deduct")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"user_ids":[1],"amount":0,"reason":"회수"}"""),
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    private class FixedAdminResolver : HandlerMethodArgumentResolver {
+        override fun supportsParameter(parameter: MethodParameter): Boolean =
+            parameter.parameterType == AuthPrincipal::class.java
+
+        override fun resolveArgument(
+            parameter: MethodParameter,
+            mavContainer: ModelAndViewContainer?,
+            webRequest: NativeWebRequest,
+            binderFactory: WebDataBinderFactory?,
+        ): Any = ADMIN
+    }
+
     private class FakeChargeLogRepository(initial: List<ChargeLog>) : ChargeLogRepository {
         private val logs = initial.toList()
         override fun findByPaymentId(paymentId: Long): ChargeLog? = logs.firstOrNull { it.paymentId == paymentId }
@@ -134,8 +221,22 @@ class AdminWalletControllerTest {
         }
     }
 
-    private class NoopWalletRepository : WalletRepository {
-        override fun findByUserId(userId: Long): Wallet? = null
-        override fun save(wallet: Wallet): Wallet = wallet
+    private class InMemoryWalletRepository(initial: List<Wallet>) : WalletRepository {
+        private val wallets = initial.associateBy { it.userId }.toMutableMap()
+        override fun findByUserId(userId: Long): Wallet? = wallets[userId]
+        override fun findAll(pageable: Pageable): Page<Wallet> {
+            val order = pageable.sort.firstOrNull()
+            val comparator: Comparator<Wallet> =
+                if (order?.property == "point") compareBy { it.point } else compareBy { it.userId }
+            val sorted = wallets.values.sortedWith(if (order == null || order.isAscending) comparator else comparator.reversed())
+            val from = (pageable.pageNumber * pageable.pageSize).coerceAtMost(sorted.size)
+            val to = (from + pageable.pageSize).coerceAtMost(sorted.size)
+            return PageImpl(sorted.subList(from, to), pageable, sorted.size.toLong())
+        }
+        override fun save(wallet: Wallet): Wallet = wallet.also { wallets[it.userId] = it }
+    }
+
+    private companion object {
+        val ADMIN = AuthPrincipal(userId = 99L)
     }
 }

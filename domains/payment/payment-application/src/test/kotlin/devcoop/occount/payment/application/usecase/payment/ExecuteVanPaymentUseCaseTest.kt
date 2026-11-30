@@ -250,6 +250,7 @@ class ExecuteVanPaymentUseCaseTest {
 
     private class FakeWalletRepository : devcoop.occount.payment.application.output.WalletRepository {
         override fun findByUserId(userId: Long): Wallet? = Wallet(userId = userId, point = 0)
+        override fun findAll(pageable: Pageable): Page<Wallet> = Page.empty(pageable)
         override fun save(wallet: Wallet): Wallet = wallet
     }
 }

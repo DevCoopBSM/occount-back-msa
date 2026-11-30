@@ -3,11 +3,17 @@ package devcoop.occount.payment.api.wallet
 import devcoop.occount.core.common.auth.AuthPrincipal
 import devcoop.occount.core.common.auth.AuthUser
 import devcoop.occount.payment.api.dto.request.AdminChargeWalletRequest
+import devcoop.occount.payment.api.dto.request.AdminDeductWalletRequest
 import devcoop.occount.payment.api.dto.response.AdminChargeWalletResponse
+import devcoop.occount.payment.api.dto.response.AdminDeductWalletResponse
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogListResponse
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogQueryService
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeCommand
+import devcoop.occount.payment.application.query.wallet.AdminWalletListResponse
+import devcoop.occount.payment.application.query.wallet.AdminWalletQueryService
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeWalletUseCase
+import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductCommand
+import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductWalletUseCase
 import jakarta.validation.Valid
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
@@ -28,11 +34,15 @@ import org.springframework.web.bind.annotation.RestController
 class AdminWalletController(
     private val adminChargeWalletUseCase: AdminChargeWalletUseCase,
     private val adminChargeLogQueryService: AdminChargeLogQueryService,
+    private val adminDeductWalletUseCase: AdminDeductWalletUseCase,
+    private val adminWalletQueryService: AdminWalletQueryService,
 ) {
     companion object {
         private const val MAX_PAGE_SIZE = 100
         private val ALLOWED_SORT_FIELDS = setOf("chargeId", "chargeDate")
         private val DEFAULT_SORT = Sort.by(Sort.Direction.DESC, "chargeId")
+        private val ALLOWED_WALLET_SORT_FIELDS = setOf("userId", "point")
+        private val DEFAULT_WALLET_SORT = Sort.by(Sort.Direction.ASC, "userId")
     }
 
     @PostMapping("/admin/charge")
@@ -51,6 +61,31 @@ class AdminWalletController(
         return AdminChargeWalletResponse.from(result)
     }
 
+    @PostMapping("/admin/deduct")
+    fun deductWallets(
+        @AuthUser principal: AuthPrincipal,
+        @Valid @RequestBody request: AdminDeductWalletRequest,
+    ): AdminDeductWalletResponse {
+        val result = adminDeductWalletUseCase.deduct(
+            AdminDeductCommand(
+                adminId = principal.userId,
+                userIds = request.userIds,
+                amount = request.amount,
+                reason = request.reason,
+            ),
+        )
+        return AdminDeductWalletResponse.from(result)
+    }
+
+    @GetMapping("/admin/points")
+    fun findWalletPoints(
+        @PageableDefault(size = 100, sort = ["userId"], direction = Sort.Direction.ASC) pageable: Pageable,
+    ): AdminWalletListResponse {
+        return adminWalletQueryService.findAll(
+            sanitizePageable(pageable, ALLOWED_WALLET_SORT_FIELDS, DEFAULT_WALLET_SORT),
+        )
+    }
+
     @GetMapping("/admin/charges")
     fun findChargeHistory(
         @PageableDefault(size = 10, sort = ["chargeId"], direction = Sort.Direction.DESC) pageable: Pageable,
@@ -58,10 +93,14 @@ class AdminWalletController(
         return adminChargeLogQueryService.findAll(sanitizePageable(pageable))
     }
 
-    private fun sanitizePageable(pageable: Pageable): Pageable {
+    private fun sanitizePageable(
+        pageable: Pageable,
+        allowedSortFields: Set<String> = ALLOWED_SORT_FIELDS,
+        defaultSort: Sort = DEFAULT_SORT,
+    ): Pageable {
         val cappedSize = minOf(pageable.pageSize, MAX_PAGE_SIZE)
-        val filteredOrders = pageable.sort.filter { it.property in ALLOWED_SORT_FIELDS }.toList()
-        val sanitizedSort = if (filteredOrders.isEmpty()) DEFAULT_SORT else Sort.by(filteredOrders)
+        val filteredOrders = pageable.sort.filter { it.property in allowedSortFields }.toList()
+        val sanitizedSort = if (filteredOrders.isEmpty()) defaultSort else Sort.by(filteredOrders)
         return PageRequest.of(pageable.pageNumber, cappedSize, sanitizedSort)
     }
 }
