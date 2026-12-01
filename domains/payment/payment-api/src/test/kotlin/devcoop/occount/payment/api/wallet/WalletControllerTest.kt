@@ -174,6 +174,7 @@ class WalletControllerTest {
 
     private class NoopWalletRepository : WalletRepository {
         override fun findByUserId(userId: Long): Wallet? = null
+        override fun findAll(pageable: Pageable): Page<Wallet> = Page.empty(pageable)
         override fun save(wallet: Wallet): Wallet = wallet
     }
 }
