@@ -2,6 +2,9 @@ package devcoop.occount.payment.application.usecase.wallet
 
 import devcoop.occount.payment.application.support.FakeChargeLogRepository
 import devcoop.occount.payment.application.support.FakeWalletRepository
+import devcoop.occount.payment.application.output.WalletRepository
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeCommand
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeStatus
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeWalletUseCase
@@ -111,6 +114,34 @@ class AdminChargeWalletUseCaseTest {
         assertEquals(1, result.results.size)
         assertEquals(100, walletRepository.findByUserId(1L)!!.point)
         assertEquals(1, chargeLogRepository.savedLogs.size)
+    }
+
+    @Test
+    @DisplayName("예상치 못한 예외가 나도 해당 사용자만 실패로 보고하고 나머지 사용자는 계속 충전한다")
+    fun `isolates unexpected exception and continues remaining users`() {
+        val delegate = FakeWalletRepository(
+            wallets = mutableMapOf(
+                1L to Wallet(userId = 1L, point = 0),
+                2L to Wallet(userId = 2L, point = 0),
+                3L to Wallet(userId = 3L, point = 0),
+            ),
+        )
+        val walletRepository = object : WalletRepository {
+            override fun findByUserId(userId: Long): Wallet? =
+                if (userId == 2L) throw IllegalStateException("db down") else delegate.findByUserId(userId)
+            override fun findAll(pageable: Pageable): Page<Wallet> = delegate.findAll(pageable)
+            override fun save(wallet: Wallet): Wallet = delegate.save(wallet)
+        }
+        val useCase = AdminChargeWalletUseCase(WalletChargeProcessor(walletRepository, FakeChargeLogRepository()))
+
+        val result = useCase.charge(
+            AdminChargeCommand(adminId = 1L, userIds = listOf(1L, 2L, 3L), amount = 100, reason = "이벤트"),
+        )
+
+        assertEquals(listOf(1L, 2L, 3L), result.results.map { it.userId })
+        assertEquals(2, result.chargedCount)
+        assertEquals("UNEXPECTED_ERROR", result.results.single { it.userId == 2L }.message)
+        assertEquals(100, delegate.findByUserId(3L)!!.point)
     }
 
     @Test
