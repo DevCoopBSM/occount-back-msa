@@ -81,8 +81,15 @@ class AdminWalletController(
     fun findWalletPoints(
         @PageableDefault(size = 100, sort = ["userId"], direction = Sort.Direction.ASC) pageable: Pageable,
     ): AdminWalletListResponse {
+        val sanitized = sanitizePageable(pageable, ALLOWED_WALLET_SORT_FIELDS, DEFAULT_WALLET_SORT)
+        // point 는 중복 값이 많아 페이지 간 순서가 흔들리지 않도록 userId 를 보조 정렬로 둔다
+        val stableSort = if (sanitized.sort.getOrderFor("userId") != null) {
+            sanitized.sort
+        } else {
+            sanitized.sort.and(Sort.by(Sort.Direction.ASC, "userId"))
+        }
         return adminWalletQueryService.findAll(
-            sanitizePageable(pageable, ALLOWED_WALLET_SORT_FIELDS, DEFAULT_WALLET_SORT),
+            PageRequest.of(sanitized.pageNumber, sanitized.pageSize, stableSort),
         )
     }
 

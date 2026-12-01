@@ -153,6 +153,19 @@ class AdminWalletControllerTest {
     }
 
     @Test
+    fun `findWalletPoints breaks point ties by userId asc`() {
+        val wallets = listOf(Wallet(3L, 500), Wallet(1L, 500), Wallet(2L, 500), Wallet(4L, 900))
+        val mockMvc = mockMvc(controller(wallets = wallets))
+
+        mockMvc.perform(get("/wallet/admin/points").param("sort", "point,desc"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.wallets[0].user_id").value(4))
+            .andExpect(jsonPath("$.wallets[1].user_id").value(1))
+            .andExpect(jsonPath("$.wallets[2].user_id").value(2))
+            .andExpect(jsonPath("$.wallets[3].user_id").value(3))
+    }
+
+    @Test
     fun `deductWallets returns snake_case report with partial failure`() {
         val wallets = listOf(Wallet(1L, 1000), Wallet(2L, 100))
         val mockMvc = mockMvc(controller(wallets = wallets))
@@ -225,10 +238,12 @@ class AdminWalletControllerTest {
         private val wallets = initial.associateBy { it.userId }.toMutableMap()
         override fun findByUserId(userId: Long): Wallet? = wallets[userId]
         override fun findAll(pageable: Pageable): Page<Wallet> {
-            val order = pageable.sort.firstOrNull()
-            val comparator: Comparator<Wallet> =
-                if (order?.property == "point") compareBy { it.point } else compareBy { it.userId }
-            val sorted = wallets.values.sortedWith(if (order == null || order.isAscending) comparator else comparator.reversed())
+            val comparator = pageable.sort.map { order ->
+                val base: Comparator<Wallet> =
+                    if (order.property == "point") compareBy { it.point } else compareBy { it.userId }
+                if (order.isAscending) base else base.reversed()
+            }.reduceOrNull { acc, next -> acc.then(next) } ?: compareBy { it.userId }
+            val sorted = wallets.values.sortedWith(comparator)
             val from = (pageable.pageNumber * pageable.pageSize).coerceAtMost(sorted.size)
             val to = (from + pageable.pageSize).coerceAtMost(sorted.size)
             return PageImpl(sorted.subList(from, to), pageable, sorted.size.toLong())

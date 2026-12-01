@@ -1653,6 +1653,7 @@ paths:
       description: >-
         관리자가 전체 회원의 포인트 잔액을 페이징 조회합니다. (ADMIN_ONLY)
         기본 100건, user_id 오름차순. 정렬 가능 필드는 userId, point (허용 외 필드는 무시되고 기본 정렬이 적용됩니다).
+        point 로만 정렬해도 페이지 간 순서가 고정되도록 userId ASC 가 보조 정렬로 항상 추가됩니다.
         user_id 만 노출되며, 이름은 GET /api/v3/users 로 교차 조회합니다.
       security:
         - BearerAuth: []
@@ -3356,7 +3357,8 @@ components:
         amount:
           type: integer
           minimum: 1
-          description: 차감 금액 (양수)
+          maximum: 10000000
+          description: 차감 금액 (양수, 최대 10,000,000)
         reason:
           type: string
           minLength: 1
@@ -3389,7 +3391,10 @@ components:
         message:
           type: string
           nullable: true
-          description: 실패 시 사유 코드 (WALLET_NOT_FOUND, INSUFFICIENT_POINTS, CONCURRENT_MODIFICATION), 성공 시 null
+          description: >-
+            실패 시 사유 코드, 성공 시 null.
+            WALLET_NOT_FOUND / INSUFFICIENT_POINTS / CONCURRENT_MODIFICATION /
+            UNEXPECTED_ERROR(예상치 못한 서버 오류 — 해당 회원은 차감되지 않았으므로 그 회원만 다시 시도)
 
     AdminWalletListResponse:
       type: object
