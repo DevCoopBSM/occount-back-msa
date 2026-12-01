@@ -3340,7 +3340,10 @@ components:
         message:
           type: string
           nullable: true
-          description: 실패 시 사유 코드 (예 WALLET_NOT_FOUND), 성공 시 null
+          description: >-
+            실패 시 사유 코드, 성공 시 null.
+            WALLET_NOT_FOUND / CONCURRENT_MODIFICATION / INVALID_CHARGE_AMOUNT 등 도메인 오류 코드 /
+            UNEXPECTED_ERROR(예상치 못한 서버 오류 — 해당 회원은 충전되지 않았으므로 그 회원만 다시 시도)
 
     AdminDeductWalletRequest:
       type: object
