@@ -48,6 +48,13 @@ For pull requests:
 - Update kiosks before enabling order token enforcement. Stop accepting new orders and let active orders finish before switching the order API. Old guest orders have no token and cannot use the protected endpoints after cutover; historical records are retained.
 - Route external order traffic only through the gateway, which supplies the trusted user ID. Do not log order access headers or guest creation response bodies.
 
+## Team rewards and leave requests
+
+- On databases without team tables, apply `docker/mysql/migrations/20261213_team_member.sql` and `docker/mysql/migrations/20261213_team_payment.sql` to their respective services before deployment. Use UTC application/DB sessions. If the design DDL is already installed, verify it instead of rerunning `CREATE TABLE`. A legacy nullable leave reason requires a data review before imposing `NOT NULL`; do not invent historical reasons.
+- Deploy the member eligibility reader before payment. Only trusted services may reach member-api directly; the internal reader is not a gateway route. External callers must go through the gateway for authentication and admin authorization.
+- A reward targets an existing active administrator group and an already opened active team wallet. It never creates either record. Retain the original operation key across retries, including after a lost response. The personal/admin charge API is not a fallback.
+- Leave requests record the actor, target membership, reason and request time. Recording a request does not terminate membership or transfer leadership; deploy the lifecycle completion process before enabling leave management to end users.
+
 ## Contribution Review Deployment
 
 - Contribution amounts and balances use signed `BIGINT` / Kotlin `Long` (KRW). Clients must preserve 64-bit integers; JavaScript `number` cannot exactly represent every supported value. Reject amounts outside signed 64-bit range; balance overflow fails without committing the request or ledger.

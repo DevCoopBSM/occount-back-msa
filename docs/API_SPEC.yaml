@@ -1546,6 +1546,82 @@ paths:
         "401":
           description: 인증 실패
 
+  /api/v3/users/me/teams/{teamId}/leave-requests:
+    post:
+      tags: [Member]
+      operationId: requestTeamLeave
+      summary: 사용자 그룹 자진 탈퇴 또는 팀장의 강제 탈퇴 신청
+      description: 두 유형 모두 사유가 필수입니다. 신청 직후에는 구성원 자격을 변경하지 않습니다.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: teamId, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500, description: 공백만 입력할 수 없습니다.}
+                target_user_id: {type: integer, format: int64, nullable: true, description: 생략하면 본인 탈퇴입니다.}
+      responses:
+        '201':
+          description: 탈퇴 신청 기록 완료
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [request_id]
+                properties:
+                  request_id: {type: integer, format: int64}
+        '400': {description: 잘못된 대상 또는 사유}
+        '401': {description: 인증 필요}
+        '403': {description: 신청 권한 없음}
+        '404': {description: 그룹 또는 대상 구성원을 찾을 수 없음}
+        '409': {description: 중복 신청 또는 그룹 상태 충돌}
+
+  /api/v3/wallet/admin/teams/{teamId}/rewards:
+    post:
+      tags: [Wallet]
+      operationId: grantTeamReward
+      summary: 관리자 그룹 대회 보상 지급 (ADMIN_ONLY)
+      description: >-
+        개설된 활성 관리자 그룹 지갑에 지급합니다. 1인 그룹도 가능하며 유상 충전 한도는 적용하지 않습니다.
+        동일 지급을 재시도할 때는 같은 operation_key를 보내야 합니다. 성공한 요청의 재전송은 최초 결과를 반환합니다.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: teamId, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, operation_key]
+              properties:
+                amount: {type: integer, format: int64, minimum: 1}
+                operation_key: {type: string, minLength: 1, maxLength: 128, description: 지급 단위 고유 ASCII 키}
+                reason: {type: string, maxLength: 500, nullable: true}
+      responses:
+        '200':
+          description: 최초 지급 또는 이미 완료된 동일 요청의 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tx_id, balance_after, funding_round]
+                properties:
+                  tx_id: {type: integer, format: int64}
+                  balance_after: {type: integer, format: int64}
+                  funding_round: {type: integer, format: int64}
+        '400': {description: 잘못된 지급 요청}
+        '401': {description: 인증 필요}
+        '403': {description: 관리자 권한 없음}
+        '404': {description: 지급 대상을 찾을 수 없음}
+        '409': {description: 지급 불가 상태 또는 요청 키 충돌}
+        '503': {description: 그룹 자격 조회 불가. 같은 키로 재시도하세요.}
+
   /api/v3/wallet/admin/charge:
     post:
       tags: [Wallet]

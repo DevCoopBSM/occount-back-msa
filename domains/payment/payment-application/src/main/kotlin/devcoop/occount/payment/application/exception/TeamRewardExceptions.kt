@@ -1,0 +1,12 @@
+package devcoop.occount.payment.application.exception
+
+import devcoop.occount.core.common.error.ErrorMessage
+import devcoop.occount.core.common.exception.BusinessBaseException
+
+class InvalidTeamRewardException : BusinessBaseException(ErrorMessage.INVALID_TEAM_REWARD)
+class TeamRewardWalletNotFoundException : BusinessBaseException(ErrorMessage.TEAM_REWARD_WALLET_NOT_FOUND)
+class TeamRewardTeamNotFoundException : BusinessBaseException(ErrorMessage.TEAM_REWARD_TEAM_NOT_FOUND)
+class TeamRewardNotEligibleException : BusinessBaseException(ErrorMessage.TEAM_REWARD_NOT_ELIGIBLE)
+class TeamRewardKeyConflictException : BusinessBaseException(ErrorMessage.TEAM_REWARD_KEY_CONFLICT)
+class TeamRewardOverflowException : BusinessBaseException(ErrorMessage.TEAM_REWARD_OVERFLOW)
+class TeamRewardEligibilityUnavailableException : BusinessBaseException(ErrorMessage.TEAM_REWARD_ELIGIBILITY_UNAVAILABLE)
