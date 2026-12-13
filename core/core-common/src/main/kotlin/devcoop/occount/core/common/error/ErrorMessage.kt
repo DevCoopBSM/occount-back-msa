@@ -28,6 +28,9 @@ enum class ErrorMessage(
     KIOSK_LOGIN_LOCKED("로그인 시도 횟수를 초과했습니다. 잠시 후 다시 시도해주세요."),
     PIN_CHANGE_TICKET_NOT_FOUND("비밀번호 확인이 필요합니다. 비밀번호 확인을 먼저 진행해주세요."),
     PIN_CHANGE_TICKET_EXPIRED("비밀번호 확인이 만료되었습니다. 비밀번호 확인을 다시 진행해주세요."),
+    KIOSK_QR_SESSION_NOT_FOUND("존재하지 않는 키오스크 QR입니다."),
+    KIOSK_QR_SESSION_EXPIRED("만료된 키오스크 QR입니다. 키오스크에 표시된 새 QR을 다시 찍어주세요."),
+    KIOSK_QR_SESSION_ALREADY_APPROVED("이미 승인된 키오스크 QR입니다."),
 
 
     INVALID_CONTRIBUTION_DEPOSIT_AMOUNT("출자금 납입 신청 금액은 0보다 커야 합니다."),
