@@ -1,0 +1,49 @@
+package devcoop.occount.member.application.kioskqr
+
+import java.time.Instant
+
+/**
+ * 키오스크 화면의 QR로 시작하는 PIN 없는 로그인 세션.
+ * 세션을 만든 키오스크에만 묶이며, 폰에서 회원이 승인하면 키오스크가 한 번만 토큰을 받아 간다.
+ */
+data class KioskQrSession(
+    val sessionId: String,
+    val kioskId: String,
+    val status: KioskQrSessionStatus,
+    val approvedUserId: Long?,
+    val expiresAt: Instant,
+    val createdAt: Instant,
+) {
+    fun isIssuedBy(kioskId: String): Boolean = this.kioskId == kioskId
+
+    fun isApproved(): Boolean = status == KioskQrSessionStatus.APPROVED
+
+    /** 승인 대기 중인 세션이 만료 시각을 넘겼는지. */
+    fun isExpired(now: Instant = Instant.now()): Boolean = now.isAfter(expiresAt)
+
+    /**
+     * 승인된 세션은 만료 직전에 승인돼도 키오스크가 다음 조회에서 토큰을 받을 수 있도록 짧은 유예를 둔다.
+     */
+    fun isRedeemable(now: Instant = Instant.now()): Boolean =
+        isApproved() && !now.isAfter(expiresAt.plusSeconds(APPROVED_REDEEM_GRACE_SECONDS))
+
+    companion object {
+        const val TTL_SECONDS = 60L
+        const val APPROVED_REDEEM_GRACE_SECONDS = 30L
+
+        fun issue(sessionId: String, kioskId: String, now: Instant = Instant.now()) = KioskQrSession(
+            sessionId = sessionId,
+            kioskId = kioskId,
+            status = KioskQrSessionStatus.PENDING,
+            approvedUserId = null,
+            expiresAt = now.plusSeconds(TTL_SECONDS),
+            createdAt = now,
+        )
+    }
+}
+
+enum class KioskQrSessionStatus {
+    PENDING,
+    APPROVED,
+    EXPIRED,
+}
