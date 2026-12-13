@@ -88,6 +88,13 @@ enum class ErrorMessage(
     PAYMENT_LOG_SAVE_FAILED("결제 로그 저장에 실패했습니다."),
     CHARGE_LOG_SAVE_FAILED("충전 기록 저장에 실패했습니다."),
     KIOSK_TERMINAL_NOT_FOUND("등록되지 않은 키오스크입니다."),
+    INVALID_TEAM_REWARD("잘못된 팀 리워드 지급 요청입니다."),
+    TEAM_REWARD_TEAM_NOT_FOUND("리워드를 지급할 팀을 찾을 수 없습니다."),
+    TEAM_REWARD_WALLET_NOT_FOUND("팀 포인트 지갑을 찾을 수 없습니다."),
+    TEAM_REWARD_NOT_ELIGIBLE("현재 리워드를 지급할 수 없는 팀입니다."),
+    TEAM_REWARD_KEY_CONFLICT("다른 거래에 사용된 리워드 요청 키입니다."),
+    TEAM_REWARD_OVERFLOW("팀 포인트 잔액 또는 지급 회차가 허용 범위를 초과합니다."),
+    TEAM_REWARD_ELIGIBILITY_UNAVAILABLE("팀 리워드 지급 자격을 확인할 수 없습니다."),
 
     INQUIRY_NOT_FOUND("문의 정보를 찾을 수 없습니다."),
     INQUIRY_ACCESS_DENIED("해당 문의에 접근할 수 없습니다."),
