@@ -3,6 +3,8 @@ package devcoop.occount.member.api.support
 import devcoop.occount.core.common.error.ErrorResponse
 import devcoop.occount.core.common.error.ErrorMessage
 import devcoop.occount.core.common.exception.BusinessBaseException
+import devcoop.occount.member.application.exception.TeamRequestException
+import devcoop.occount.member.application.exception.TeamRequestFailure
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -33,6 +35,18 @@ class ApiAdviceHandler {
         return ResponseEntity
             .status(resolveStatus(e.errorMessage))
             .body(ErrorResponse.of(e.errorMessage))
+    }
+
+    @ExceptionHandler(TeamRequestException::class)
+    fun handleTeamRequest(e: TeamRequestException): ResponseEntity<ErrorResponse> {
+        val status = when (e.failure) {
+            TeamRequestFailure.INVALID_REASON -> HttpStatus.BAD_REQUEST
+            TeamRequestFailure.NOT_LEADER, TeamRequestFailure.TEAM_TYPE_FORBIDDEN -> HttpStatus.FORBIDDEN
+            TeamRequestFailure.TEAM_NOT_FOUND, TeamRequestFailure.MEMBERSHIP_NOT_FOUND -> HttpStatus.NOT_FOUND
+            TeamRequestFailure.ACTOR_GRACE_EXPIRED, TeamRequestFailure.TEAM_INACTIVE,
+            TeamRequestFailure.LEAVE_ALREADY_REQUESTED -> HttpStatus.CONFLICT
+        }
+        return ResponseEntity.status(status).body(ErrorResponse(e.failure.description))
     }
 
     @ExceptionHandler(OptimisticLockingFailureException::class)
