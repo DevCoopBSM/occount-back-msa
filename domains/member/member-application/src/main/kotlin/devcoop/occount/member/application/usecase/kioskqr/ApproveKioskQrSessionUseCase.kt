@@ -31,7 +31,7 @@ class ApproveKioskQrSessionUseCase(
             // 조회 이후 다른 승인/만료/소모가 끼어든 경우: 최신 상태 기준으로 사유를 돌려준다.
             val latest = kioskQrSessionRepository.findBySessionId(sessionId)
                 ?: throw KioskQrSessionNotFoundException()
-            rejectIfNotApprovable(latest, now)
+            rejectIfNotApprovable(latest, Instant.now())
             throw KioskQrSessionAlreadyApprovedException()
         }
     }

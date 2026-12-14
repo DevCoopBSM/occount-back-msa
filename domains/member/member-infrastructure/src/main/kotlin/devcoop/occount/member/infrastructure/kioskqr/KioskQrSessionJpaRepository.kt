@@ -38,6 +38,24 @@ interface KioskQrSessionJpaRepository : JpaRepository<KioskQrSessionJpaEntity, S
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
+    @Query(
+        """
+            DELETE FROM KioskQrSessionJpaEntity s
+             WHERE s.sessionId = :sessionId
+               AND ((s.status = :pending AND s.expiresAt < :now)
+                 OR (s.status = :approved AND s.expiresAt < :approvedExpiredBefore))
+        """,
+    )
+    fun deleteIfStale(
+        @Param("sessionId") sessionId: String,
+        @Param("now") now: Instant,
+        @Param("approvedExpiredBefore") approvedExpiredBefore: Instant,
+        @Param("pending") pending: KioskQrSessionStatus,
+        @Param("approved") approved: KioskQrSessionStatus,
+    ): Int
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
     @Query("DELETE FROM KioskQrSessionJpaEntity s WHERE s.expiresAt < :threshold")
     fun deleteExpiredBefore(@Param("threshold") threshold: Instant): Int
 }

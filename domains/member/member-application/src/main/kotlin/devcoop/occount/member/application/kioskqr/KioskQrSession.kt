@@ -27,9 +27,17 @@ data class KioskQrSession(
     fun isRedeemable(now: Instant = Instant.now()): Boolean =
         isApproved() && !now.isAfter(expiresAt.plusSeconds(APPROVED_REDEEM_GRACE_SECONDS))
 
+    /** 승인 대기로 만료됐거나, 승인됐지만 유예까지 지나 더 이상 쓸 수 없는 세션인지. */
+    fun isStale(now: Instant = Instant.now()): Boolean =
+        if (isApproved()) !isRedeemable(now) else isExpired(now)
+
     companion object {
         const val TTL_SECONDS = 60L
         const val APPROVED_REDEEM_GRACE_SECONDS = 30L
+        const val MAX_KIOSK_ID_LENGTH = 64
+
+        fun isValidKioskId(kioskId: String): Boolean =
+            kioskId.isNotBlank() && kioskId.length <= MAX_KIOSK_ID_LENGTH
 
         fun issue(sessionId: String, kioskId: String, now: Instant = Instant.now()) = KioskQrSession(
             sessionId = sessionId,
