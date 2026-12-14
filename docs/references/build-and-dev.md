@@ -50,6 +50,13 @@ For pull requests:
 
 ## Team rewards and leave requests
 
+Production rollout order (PR #140):
+
+1. From the actual application datasource, run `SELECT @@global.time_zone, @@session.time_zone, @@system_time_zone, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()) AS session_offset_seconds;`. Require UTC on the server and in new pooled sessions (offset `0`; resolve `SYSTEM` against the OS timezone). Connector/J `serverTimezone=UTC` alone does not set the MySQL session clock. Stop rollout on mismatch: adding nine hours to a KST `created_at` would shift the weekly creation boundary. Inspect historical rows separately before changing an existing server default.
+2. Inspect existing tables and apply only missing member/payment migrations as described below. The migration connection's `SET time_zone` does not configure other connections.
+3. Deploy member-api first. From a trusted payment workload, confirm `GET /api/v3/internal/teams/{teamId}/reward-eligibility` returns the expected type/status for a known group. Keep leave requests disabled until the completion worker is deployed and verified.
+4. Verify payment's `MEMBER_API_URL` resolves to member-api (origin or `/api/v3` base), then deploy payment-api. Keep the internal reader off the public gateway.
+
 - On databases without team tables, apply `docker/mysql/migrations/20261213_team_member.sql` and `docker/mysql/migrations/20261213_team_payment.sql` to their respective services before deployment. Use UTC application/DB sessions. If the design DDL is already installed, verify it instead of rerunning `CREATE TABLE`. A legacy nullable leave reason requires a data review before imposing `NOT NULL`; do not invent historical reasons.
 - Deploy the member eligibility reader before payment. Only trusted services may reach member-api directly; the internal reader is not a gateway route. External callers must go through the gateway for authentication and admin authorization.
 - A reward targets an existing active administrator group and an already opened active team wallet. It never creates either record. Retain the original operation key across retries, including after a lost response. The personal/admin charge API is not a fallback.
