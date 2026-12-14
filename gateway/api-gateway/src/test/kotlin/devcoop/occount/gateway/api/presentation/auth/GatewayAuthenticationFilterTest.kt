@@ -42,7 +42,7 @@ class GatewayAuthenticationFilterTest {
             .header(HttpHeaders.AUTHORIZATION, "Bearer kiosk-token")
             .build()
         val exchange = MockServerWebExchange.from(request)
-        val authenticatedUser = AuthenticatedUser(userId = 7L, role = "ROLE_USER")
+        val authenticatedUser = AuthenticatedUser(userId = 7L, role = "ROLE_USER", tokenType = "ACCESS_TOKEN")
         val mutatedRequest = request.mutate().header("X-Test", "forwarded").build()
         var forwardedExchange: ServerWebExchange? = null
         val chain = GatewayFilterChain { nextExchange ->
@@ -112,7 +112,7 @@ class GatewayAuthenticationFilterTest {
             .header(HttpHeaders.AUTHORIZATION, "Bearer user-token")
             .build()
         val exchange = MockServerWebExchange.from(request)
-        val authenticatedUser = AuthenticatedUser(userId = 7L, role = "ROLE_USER")
+        val authenticatedUser = AuthenticatedUser(userId = 7L, role = "ROLE_USER", tokenType = "ACCESS_TOKEN")
         val mutatedRequest = request.mutate().header("X-Test", "forwarded").build()
         var forwardedExchange: ServerWebExchange? = null
         val chain = GatewayFilterChain { nextExchange ->
@@ -188,7 +188,7 @@ class GatewayAuthenticationFilterTest {
         `when`(authenticationPolicy.resolveAccess(request.method, request.path.value()))
             .thenReturn(AuthenticationRule.Access.ADMIN_ONLY)
         `when`(tokenAuthenticator.authenticate("Bearer user-token"))
-            .thenReturn(AuthenticatedUser(userId = 7L, role = "ROLE_USER"))
+            .thenReturn(AuthenticatedUser(userId = 7L, role = "ROLE_USER", tokenType = "ACCESS_TOKEN"))
         `when`(authenticationFailureWriter.writeForbidden(exchange)).thenReturn(expected)
 
         val actual = filter.filter(exchange, chain)
@@ -196,5 +196,70 @@ class GatewayAuthenticationFilterTest {
         assertSame(expected, actual)
         verify(authenticationFailureWriter).writeForbidden(exchange)
         verifyNoInteractions(authenticatedRequestMutator)
+    }
+
+    @Test
+    fun `member only request returns forbidden for kiosk token`() {
+        val request = MockServerHttpRequest.post("/api/v3/auth/kiosk/qr-sessions/abc/approve")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer kiosk-token")
+            .build()
+        val exchange = MockServerWebExchange.from(request)
+        val chain = GatewayFilterChain { Mono.empty<Void>() }
+        val expected = Mono.empty<Void>()
+
+        `when`(authenticationPolicy.resolveAccess(request.method, request.path.value()))
+            .thenReturn(AuthenticationRule.Access.MEMBER_ONLY)
+        `when`(tokenAuthenticator.authenticate("Bearer kiosk-token"))
+            .thenReturn(AuthenticatedUser(userId = 7L, role = "ROLE_USER", tokenType = "KIOSK_TOKEN"))
+        `when`(authenticationFailureWriter.writeForbidden(exchange)).thenReturn(expected)
+
+        val actual = filter.filter(exchange, chain)
+
+        assertSame(expected, actual)
+        verify(authenticationFailureWriter).writeForbidden(exchange)
+        verifyNoInteractions(authenticatedRequestMutator)
+    }
+
+    @Test
+    fun `member only request returns forbidden when token type is missing`() {
+        val request = MockServerHttpRequest.post("/api/v3/auth/kiosk/qr-sessions/abc/approve")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer legacy-token")
+            .build()
+        val exchange = MockServerWebExchange.from(request)
+        val chain = GatewayFilterChain { Mono.empty<Void>() }
+        val expected = Mono.empty<Void>()
+
+        `when`(authenticationPolicy.resolveAccess(request.method, request.path.value()))
+            .thenReturn(AuthenticationRule.Access.MEMBER_ONLY)
+        `when`(tokenAuthenticator.authenticate("Bearer legacy-token"))
+            .thenReturn(AuthenticatedUser(userId = 7L, role = "ROLE_USER", tokenType = null))
+        `when`(authenticationFailureWriter.writeForbidden(exchange)).thenReturn(expected)
+
+        val actual = filter.filter(exchange, chain)
+
+        assertSame(expected, actual)
+        verifyNoInteractions(authenticatedRequestMutator)
+    }
+
+    @Test
+    fun `member only request passes with access token`() {
+        val request = MockServerHttpRequest.post("/api/v3/auth/kiosk/qr-sessions/abc/approve")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer member-token")
+            .build()
+        val exchange = MockServerWebExchange.from(request)
+        val authenticatedUser = AuthenticatedUser(userId = 7L, role = "ROLE_USER", tokenType = "ACCESS_TOKEN")
+        val mutatedRequest = MockServerHttpRequest.post("/api/v3/auth/kiosk/qr-sessions/abc/approve").build()
+        var forwarded = false
+        val chain = GatewayFilterChain { forwarded = true; Mono.empty<Void>() }
+
+        `when`(authenticationPolicy.resolveAccess(request.method, request.path.value()))
+            .thenReturn(AuthenticationRule.Access.MEMBER_ONLY)
+        `when`(tokenAuthenticator.authenticate("Bearer member-token")).thenReturn(authenticatedUser)
+        `when`(authenticatedRequestMutator.mutate(request, authenticatedUser)).thenReturn(mutatedRequest)
+
+        filter.filter(exchange, chain).block()
+
+        assertTrue(forwarded)
+        verifyNoInteractions(authenticationFailureWriter)
     }
 }
