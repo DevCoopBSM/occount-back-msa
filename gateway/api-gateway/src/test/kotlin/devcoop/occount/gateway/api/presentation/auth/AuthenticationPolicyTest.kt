@@ -27,9 +27,9 @@ class AuthenticationPolicyTest {
     }
 
     @Test
-    fun `kiosk qr session approve requires member authentication while kiosk calls are bypassed`() {
+    fun `kiosk qr session approve requires member token while kiosk calls are bypassed`() {
         assertEquals(
-            AuthenticationRule.Access.AUTHENTICATED,
+            AuthenticationRule.Access.MEMBER_ONLY,
             policy.resolveAccess(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions/abc/approve"),
         )
         assertEquals(

@@ -36,8 +36,14 @@ class KioskQrSessionRepositoryImpl(
         ) == 1
     }
 
-    override fun deleteBySessionId(sessionId: String) {
-        kioskQrSessionJpaRepository.deleteById(sessionId)
+    override fun deleteIfStale(sessionId: String, now: Instant): Boolean {
+        return kioskQrSessionJpaRepository.deleteIfStale(
+            sessionId = sessionId,
+            now = now,
+            approvedExpiredBefore = now.minusSeconds(KioskQrSession.APPROVED_REDEEM_GRACE_SECONDS),
+            pending = KioskQrSessionStatus.PENDING,
+            approved = KioskQrSessionStatus.APPROVED,
+        ) == 1
     }
 
     override fun deleteExpiredBefore(threshold: Instant) {

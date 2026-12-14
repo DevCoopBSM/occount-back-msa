@@ -64,6 +64,31 @@ class KioskQrSessionRepositoryImplTest @Autowired constructor(
         assertNull(repository.findBySessionId("old"))
         assertEquals("fresh", repository.findBySessionId("fresh")!!.sessionId)
     }
+
+    @Test
+    @DisplayName("쓸 수 없는 세션만 지우고, 만료 직전에 승인돼 유예 중인 세션과 대기 중 세션은 남긴다")
+    fun `delete if stale keeps approved session within grace`() {
+        val now = Instant.now()
+        val expired = now.minusSeconds(KioskQrSession.TTL_SECONDS + 1)
+        repository.save(KioskQrSession.issue(sessionId = "pending-expired", kioskId = "1", now = expired))
+        repository.save(KioskQrSession.issue(sessionId = "pending-live", kioskId = "1", now = now))
+        repository.save(KioskQrSession.issue(sessionId = "approved-grace", kioskId = "1", now = expired))
+        repository.save(
+            KioskQrSession.issue(sessionId = "approved-old", kioskId = "1", now = now.minusSeconds(3600)),
+        )
+        assertTrue(repository.approveIfPending("approved-grace", userId = 10L, now = expired))
+        assertTrue(repository.approveIfPending("approved-old", userId = 10L, now = now.minusSeconds(3600)))
+
+        assertTrue(repository.deleteIfStale("pending-expired", now))
+        assertFalse(repository.deleteIfStale("pending-live", now))
+        assertFalse(repository.deleteIfStale("approved-grace", now))
+        assertTrue(repository.deleteIfStale("approved-old", now))
+
+        assertNull(repository.findBySessionId("pending-expired"))
+        assertEquals(KioskQrSessionStatus.PENDING, repository.findBySessionId("pending-live")!!.status)
+        assertEquals(KioskQrSessionStatus.APPROVED, repository.findBySessionId("approved-grace")!!.status)
+        assertNull(repository.findBySessionId("approved-old"))
+    }
 }
 
 @SpringBootConfiguration

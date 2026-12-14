@@ -2,6 +2,7 @@ package devcoop.occount.member.application.usecase.kioskqr
 
 import devcoop.occount.member.application.exception.KioskQrSessionNotFoundException
 import devcoop.occount.member.application.exception.UserNotFoundException
+import devcoop.occount.member.application.kioskqr.KioskQrSession
 import devcoop.occount.member.application.kioskqr.KioskQrSessionStatus
 import devcoop.occount.member.application.output.KioskQrSessionRepository
 import devcoop.occount.member.application.output.TokenGenerator
@@ -27,24 +28,35 @@ class PollKioskQrSessionUseCase(
 
         val now = Instant.now()
         if (session.isRedeemable(now)) {
-            // 동시 조회 중 소모에 성공한 한 요청만 토큰을 받는다.
-            if (!kioskQrSessionRepository.consumeIfApproved(sessionId)) {
-                throw KioskQrSessionNotFoundException()
-            }
-            val user = userRepository.findById(requireNotNull(session.approvedUserId))
-                ?: throw UserNotFoundException()
-            return KioskQrSessionPollResult(
-                status = KioskQrSessionStatus.APPROVED,
-                kioskToken = tokenGenerator.createKioskToken(user.getId(), user.getRole().name),
-            )
+            return redeem(session)
         }
 
-        if (session.isApproved() || session.isExpired(now)) {
-            kioskQrSessionRepository.deleteBySessionId(sessionId)
-            return KioskQrSessionPollResult(status = KioskQrSessionStatus.EXPIRED)
+        if (session.isStale(now)) {
+            if (kioskQrSessionRepository.deleteIfStale(sessionId, now)) {
+                return KioskQrSessionPollResult(status = KioskQrSessionStatus.EXPIRED)
+            }
+            // 만료로 판단한 직후 승인이 끼어들어 삭제되지 않았다면 최신 상태로 한 번 더 판단한다.
+            val latest = kioskQrSessionRepository.findBySessionId(sessionId)
+                ?: throw KioskQrSessionNotFoundException()
+            if (latest.isRedeemable(now)) {
+                return redeem(latest)
+            }
         }
 
         return KioskQrSessionPollResult(status = KioskQrSessionStatus.PENDING)
+    }
+
+    private fun redeem(session: KioskQrSession): KioskQrSessionPollResult {
+        // 동시 조회 중 소모에 성공한 한 요청만 토큰을 받는다.
+        if (!kioskQrSessionRepository.consumeIfApproved(session.sessionId)) {
+            throw KioskQrSessionNotFoundException()
+        }
+        val user = userRepository.findById(requireNotNull(session.approvedUserId))
+            ?: throw UserNotFoundException()
+        return KioskQrSessionPollResult(
+            status = KioskQrSessionStatus.APPROVED,
+            kioskToken = tokenGenerator.createKioskToken(user.getId(), user.getRole().name),
+        )
     }
 }
 

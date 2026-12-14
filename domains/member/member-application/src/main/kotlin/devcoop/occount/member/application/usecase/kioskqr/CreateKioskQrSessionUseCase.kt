@@ -1,5 +1,6 @@
 package devcoop.occount.member.application.usecase.kioskqr
 
+import devcoop.occount.member.application.exception.KioskQrInvalidKioskIdException
 import devcoop.occount.member.application.kioskqr.KioskQrSession
 import devcoop.occount.member.application.output.KioskQrSessionRepository
 import org.springframework.stereotype.Service
@@ -18,6 +19,9 @@ class CreateKioskQrSessionUseCase(
     private val secureRandom = SecureRandom()
 
     fun create(kioskId: String): KioskQrSessionIssued {
+        if (!KioskQrSession.isValidKioskId(kioskId)) {
+            throw KioskQrInvalidKioskIdException()
+        }
         val now = Instant.now()
         // 만료 직후 조회에는 EXPIRED를 돌려줄 수 있도록 여유를 두고 오래된 세션만 정리한다.
         kioskQrSessionRepository.deleteExpiredBefore(now.minusSeconds(CLEANUP_RETENTION_SECONDS))

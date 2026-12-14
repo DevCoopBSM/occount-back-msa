@@ -22,6 +22,19 @@ class RateLimitPolicyTest {
     }
 
     @Test
+    fun `kiosk qr session creation has a generous limit`() {
+        val spec = policy.resolveLimit(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions")
+        assertEquals("auth-kiosk-qr-session-create", spec?.id)
+        assertEquals(60L, spec?.capacity)
+    }
+
+    @Test
+    fun `kiosk qr session polling and approval are not limited`() {
+        assertNull(policy.resolveLimit(HttpMethod.GET, "/api/v3/auth/kiosk/qr-sessions/abc"))
+        assertNull(policy.resolveLimit(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions/abc/approve"))
+    }
+
+    @Test
     fun `identity verify is limited for external api cost`() {
         val spec = policy.resolveLimit(HttpMethod.POST, "/api/v3/auth/identity/verify")
         assertEquals("auth-identity-verify", spec?.id)

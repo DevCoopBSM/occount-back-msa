@@ -31,6 +31,7 @@ enum class ErrorMessage(
     KIOSK_QR_SESSION_NOT_FOUND("존재하지 않는 키오스크 QR입니다."),
     KIOSK_QR_SESSION_EXPIRED("만료된 키오스크 QR입니다. 키오스크에 표시된 새 QR을 다시 찍어주세요."),
     KIOSK_QR_SESSION_ALREADY_APPROVED("이미 승인된 키오스크 QR입니다."),
+    KIOSK_QR_INVALID_KIOSK_ID("키오스크 ID가 올바르지 않습니다."),
 
 
     INVALID_CONTRIBUTION_DEPOSIT_AMOUNT("출자금 납입 신청 금액은 0보다 커야 합니다."),

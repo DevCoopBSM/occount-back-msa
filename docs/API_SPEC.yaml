@@ -354,13 +354,15 @@ paths:
         - 요청 바디는 없습니다.
         - 세션은 발급한 `X-Kiosk-Id` 에 묶이며 60초 뒤 만료됩니다. `expires_at` 이 지나면 새 세션을 발급받습니다.
         - `qr_url` 은 폰 웹 승인 페이지 주소이며 키오스크는 이 문자열을 그대로 QR로 그립니다.
-        - 키오스크의 1초 간격 조회를 위해 게이트웨이 rate limit 대상에서 제외됩니다.
+        - 요청마다 DB에 기록하므로 게이트웨이에서 IP당 분당 60회로 제한합니다. 세션 상태 조회와 승인은 제한하지 않습니다.
       parameters:
         - name: X-Kiosk-Id
           in: header
           required: true
+          description: 비어 있지 않은 64자 이하 문자열
           schema:
             type: string
+            maxLength: 64
       responses:
         "201":
           description: 세션 발급 성공
@@ -369,7 +371,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/KioskQrSessionResponse'
         "400":
-          description: X-Kiosk-Id 헤더 누락
+          description: X-Kiosk-Id 헤더 누락, 또는 비어 있거나 64자 초과 (KIOSK_QR_INVALID_KIOSK_ID)
+        "429":
+          description: 요청 한도 초과
 
   /api/v3/auth/kiosk/qr-sessions/{sessionId}:
     get:
@@ -424,7 +428,9 @@ paths:
       operationId: approveKioskQrSession
       summary: 키오스크 QR 로그인 승인 (폰 웹)
       description: |
-        폰 웹에서 로그인한 회원이 키오스크 QR 세션을 승인합니다. (AUTHENTICATED, `/auth/login` 토큰)
+        폰 웹에서 로그인한 회원이 키오스크 QR 세션을 승인합니다. (MEMBER_ONLY, `/auth/login` 의 ACCESS_TOKEN 만 허용)
+
+        - 키오스크 토큰(KIOSK_TOKEN)으로는 승인할 수 없습니다. 키오스크 토큰을 무한히 재발급받는 것을 막기 위함입니다.
 
         - 요청 바디는 없습니다.
         - 승인한 회원 기준으로 키오스크가 다음 조회에서 키오스크 토큰을 받습니다.
@@ -442,6 +448,8 @@ paths:
           description: 승인 성공
         "401":
           description: 인증 실패
+        "403":
+          description: 회원 토큰(ACCESS_TOKEN)이 아닌 토큰 (ACCESS_DENIED)
         "404":
           description: 세션 없음 (KIOSK_QR_SESSION_NOT_FOUND) 또는 회원 없음 (USER_NOT_FOUND)
           content:

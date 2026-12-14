@@ -19,7 +19,7 @@ class GatewayAuthenticatedRequestMutatorTest {
             .header(AuthHeaders.AUTHENTICATED_USER_ID, "999")
             .build()
 
-        val mutatedRequest = mutator.mutate(request, AuthenticatedUser(7L, "ROLE_USER"))
+        val mutatedRequest = mutator.mutate(request, AuthenticatedUser(7L, "ROLE_USER", "ACCESS_TOKEN"))
 
         assertNull(mutatedRequest.headers.getFirst(HttpHeaders.AUTHORIZATION))
         assertEquals("7", mutatedRequest.headers.getFirst(AuthHeaders.AUTHENTICATED_USER_ID))

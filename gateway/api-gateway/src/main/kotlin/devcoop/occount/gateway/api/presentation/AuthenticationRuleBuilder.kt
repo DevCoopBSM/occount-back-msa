@@ -20,6 +20,10 @@ class AuthenticationRuleBuilder(
         sink(AuthenticationRule(method, pathPattern, access = AuthenticationRule.Access.AUTHENTICATED))
     }
 
+    fun memberOnly() {
+        sink(AuthenticationRule(method, pathPattern, access = AuthenticationRule.Access.MEMBER_ONLY))
+    }
+
     fun adminOnly() {
         sink(AuthenticationRule(method, pathPattern, access = AuthenticationRule.Access.ADMIN_ONLY))
     }

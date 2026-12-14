@@ -18,6 +18,7 @@ class AuthenticationRule(
         PERMIT_ALL,
         OPTIONAL_AUTH,
         AUTHENTICATED,
+        MEMBER_ONLY,
         ADMIN_ONLY,
     }
 }

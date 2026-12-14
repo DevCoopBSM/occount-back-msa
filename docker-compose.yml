@@ -87,6 +87,7 @@ services:
       MAIL_OAUTH2_CLIENT_SECRET: ${MAIL_OAUTH2_CLIENT_SECRET}
       MAIL_OAUTH2_REFRESH_TOKEN: ${MAIL_OAUTH2_REFRESH_TOKEN}
       DEFAULT_PIN: ${DEFAULT_PIN:-0000}
+      KIOSK_QR_LOGIN_URL: ${KIOSK_QR_LOGIN_URL:-http://localhost:3000/kiosk-login}
     depends_on:
       mysql:
         condition: service_healthy
