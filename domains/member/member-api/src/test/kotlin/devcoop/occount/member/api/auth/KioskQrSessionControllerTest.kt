@@ -56,6 +56,15 @@ class KioskQrSessionControllerTest {
     }
 
     @Test
+    @DisplayName("X-Kiosk-Id가 비어 있거나 64자를 넘으면 400")
+    fun `create with invalid kiosk id`() {
+        mockMvc.perform(post("/auth/kiosk/qr-sessions").header(AuthHeaders.KIOSK_ID, " "))
+            .andExpect(status().isBadRequest)
+        mockMvc.perform(post("/auth/kiosk/qr-sessions").header(AuthHeaders.KIOSK_ID, "k".repeat(65)))
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
     @DisplayName("승인 전 조회는 PENDING이고 Authorization 헤더가 없다")
     fun `poll pending`() {
         repository.save(kioskQrSession())

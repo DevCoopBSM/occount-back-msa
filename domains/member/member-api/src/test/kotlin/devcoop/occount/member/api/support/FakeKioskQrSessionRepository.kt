@@ -37,8 +37,13 @@ class FakeKioskQrSessionRepository(
         return true
     }
 
-    override fun deleteBySessionId(sessionId: String) {
+    override fun deleteIfStale(sessionId: String, now: Instant): Boolean {
+        val session = sessionsById[sessionId] ?: return false
+        if (!session.isStale(now)) {
+            return false
+        }
         sessionsById.remove(sessionId)
+        return true
     }
 
     override fun deleteExpiredBefore(threshold: Instant) {

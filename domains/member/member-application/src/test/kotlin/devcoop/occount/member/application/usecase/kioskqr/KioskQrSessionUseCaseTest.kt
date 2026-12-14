@@ -1,11 +1,13 @@
 package devcoop.occount.member.application.usecase.kioskqr
 
+import devcoop.occount.member.application.exception.KioskQrInvalidKioskIdException
 import devcoop.occount.member.application.exception.KioskQrSessionAlreadyApprovedException
 import devcoop.occount.member.application.exception.KioskQrSessionExpiredException
 import devcoop.occount.member.application.exception.KioskQrSessionNotFoundException
 import devcoop.occount.member.application.exception.UserNotFoundException
 import devcoop.occount.member.application.kioskqr.KioskQrSession
 import devcoop.occount.member.application.kioskqr.KioskQrSessionStatus
+import devcoop.occount.member.application.output.KioskQrSessionRepository
 import devcoop.occount.member.application.support.FakeKioskQrSessionRepository
 import devcoop.occount.member.application.support.FakeTokenGenerator
 import devcoop.occount.member.application.support.FakeUserRepository
@@ -179,5 +181,47 @@ class KioskQrSessionUseCaseTest {
             approve(repository).approve(userId = 99L, sessionId = "session-1")
         }
         assertEquals(KioskQrSessionStatus.PENDING, repository.findBySessionId("session-1")!!.status)
+    }
+
+    @Test
+    @DisplayName("비어 있거나 64자를 넘는 키오스크 ID로는 세션을 발급하지 않는다")
+    fun `create rejects invalid kiosk id`() {
+        val repository = FakeKioskQrSessionRepository()
+        val useCase = CreateKioskQrSessionUseCase(repository)
+
+        assertFailsWith<KioskQrInvalidKioskIdException> { useCase.create("") }
+        assertFailsWith<KioskQrInvalidKioskIdException> { useCase.create("   ") }
+        assertFailsWith<KioskQrInvalidKioskIdException> { useCase.create("k".repeat(65)) }
+        assertTrue(repository.all().isEmpty())
+
+        useCase.create("k".repeat(64))
+        assertEquals(1, repository.all().size)
+    }
+
+    @Test
+    @DisplayName("만료로 판단한 직후 승인이 끼어들면 세션을 지우지 않고 토큰을 내려준다")
+    fun `poll does not delete session approved right after expiry check`() {
+        val expiresAt = Instant.now().minusMillis(1)
+        val store = FakeKioskQrSessionRepository(
+            listOf(kioskQrSession(status = KioskQrSessionStatus.APPROVED, approvedUserId = 1L, expiresAt = expiresAt)),
+        )
+        // 조회 시점에는 아직 승인 전(만료된 PENDING)으로 보였던 상황을 재현한다.
+        var firstRead = true
+        val repository = object : KioskQrSessionRepository by store {
+            override fun findBySessionId(sessionId: String): KioskQrSession? {
+                if (firstRead) {
+                    firstRead = false
+                    return kioskQrSession(expiresAt = expiresAt)
+                }
+                return store.findBySessionId(sessionId)
+            }
+        }
+
+        val result = PollKioskQrSessionUseCase(repository, userRepository, FakeTokenGenerator())
+            .poll(kioskId = "1", sessionId = "session-1")
+
+        assertEquals(KioskQrSessionStatus.APPROVED, result.status)
+        assertTrue(result.kioskToken != null)
+        assertNull(store.findBySessionId("session-1"))
     }
 }
