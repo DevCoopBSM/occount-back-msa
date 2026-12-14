@@ -3,8 +3,6 @@ package devcoop.occount.member.api.support
 import devcoop.occount.core.common.error.ErrorResponse
 import devcoop.occount.core.common.error.ErrorMessage
 import devcoop.occount.core.common.exception.BusinessBaseException
-import devcoop.occount.member.application.exception.TeamRequestException
-import devcoop.occount.member.application.exception.TeamRequestFailure
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -37,18 +35,6 @@ class ApiAdviceHandler {
             .body(ErrorResponse.of(e.errorMessage))
     }
 
-    @ExceptionHandler(TeamRequestException::class)
-    fun handleTeamRequest(e: TeamRequestException): ResponseEntity<ErrorResponse> {
-        val status = when (e.failure) {
-            TeamRequestFailure.INVALID_REASON -> HttpStatus.BAD_REQUEST
-            TeamRequestFailure.NOT_LEADER, TeamRequestFailure.TEAM_TYPE_FORBIDDEN -> HttpStatus.FORBIDDEN
-            TeamRequestFailure.TEAM_NOT_FOUND, TeamRequestFailure.MEMBERSHIP_NOT_FOUND -> HttpStatus.NOT_FOUND
-            TeamRequestFailure.ACTOR_GRACE_EXPIRED, TeamRequestFailure.TEAM_INACTIVE,
-            TeamRequestFailure.LEAVE_ALREADY_REQUESTED -> HttpStatus.CONFLICT
-        }
-        return ResponseEntity.status(status).body(ErrorResponse(e.failure.description))
-    }
-
     @ExceptionHandler(OptimisticLockingFailureException::class)
     fun handleOptimisticLockingFailure(): ResponseEntity<ErrorResponse> {
         return ResponseEntity.status(HttpStatus.CONFLICT)
@@ -75,8 +61,14 @@ class ApiAdviceHandler {
 
             ErrorMessage.IDENTITY_VERIFICATION_FAILED -> HttpStatus.BAD_GATEWAY
 
+            ErrorMessage.TEAM_LEAVE_TYPE_FORBIDDEN,
+            ErrorMessage.TEAM_LEADER_REQUIRED,
+            -> HttpStatus.FORBIDDEN
+
             ErrorMessage.IDENTITY_NOT_VERIFIED -> HttpStatus.BAD_REQUEST
 
+            ErrorMessage.TEAM_NOT_FOUND,
+            ErrorMessage.TEAM_MEMBERSHIP_NOT_FOUND,
             ErrorMessage.USER_NOT_FOUND,
             ErrorMessage.CONTRIBUTION_DEPOSIT_REQUEST_NOT_FOUND,
             ErrorMessage.CONTRIBUTION_WITHDRAWAL_REQUEST_NOT_FOUND,
@@ -87,6 +79,9 @@ class ApiAdviceHandler {
             ErrorMessage.KIOSK_QR_SESSION_NOT_FOUND,
             -> HttpStatus.NOT_FOUND
 
+            ErrorMessage.TEAM_INACTIVE,
+            ErrorMessage.TEAM_LEAVE_ALREADY_REQUESTED,
+            ErrorMessage.TEAM_LEAVE_GRACE_EXPIRED,
             ErrorMessage.USER_ALREADY_EXISTS,
             ErrorMessage.TRANSACTION_IN_PROGRESS,
             ErrorMessage.CONTRIBUTION_DEPOSIT_REQUEST_ALREADY_PROCESSED,

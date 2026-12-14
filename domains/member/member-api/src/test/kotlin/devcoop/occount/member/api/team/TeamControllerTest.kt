@@ -1,9 +1,16 @@
 package devcoop.occount.member.api.team
 
 import devcoop.occount.core.common.auth.AuthHeaders
+import devcoop.occount.core.common.error.ErrorMessage
+import devcoop.occount.core.common.exception.BusinessBaseException
 import devcoop.occount.member.api.support.mockMvc
-import devcoop.occount.member.application.exception.TeamRequestException
-import devcoop.occount.member.application.exception.TeamRequestFailure
+import devcoop.occount.member.application.exception.TeamInactiveException
+import devcoop.occount.member.application.exception.TeamLeaderRequiredException
+import devcoop.occount.member.application.exception.TeamLeaveAlreadyRequestedException
+import devcoop.occount.member.application.exception.TeamLeaveGraceExpiredException
+import devcoop.occount.member.application.exception.TeamLeaveTypeForbiddenException
+import devcoop.occount.member.application.exception.TeamMembershipNotFoundException
+import devcoop.occount.member.application.exception.TeamNotFoundException
 import devcoop.occount.member.application.output.TeamEligibility
 import devcoop.occount.member.application.output.TeamRepository
 import devcoop.occount.member.application.query.GetTeamEligibilityQueryService
@@ -48,9 +55,11 @@ class TeamControllerTest {
 
     @Test
     fun `reason is mandatory and length applies after trimming`() {
-        for (body in listOf("{}", """{"reason":null}""", """{"reason":"   "}""", """{"reason":"${"x".repeat(501)}"}""")) {
+        for (body in listOf("{}", """{"reason":null}""", """{"reason":"${"x".repeat(501)}"}""")) {
             submit(body).andExpect(status().isBadRequest)
         }
+        submit("""{"reason":" "}""").andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.message").value(ErrorMessage.INVALID_TEAM_LEAVE_REASON.message))
         assertNull(repository.submission)
         val limit = "x".repeat(500)
         submit("""{"reason":" $limit "}""").andExpect(status().isCreated)
@@ -63,29 +72,30 @@ class TeamControllerTest {
             .andExpect(jsonPath("$.team_type").value("ADMIN"))
             .andExpect(jsonPath("$.status").value("CLOSING"))
         mvc.perform(get("/internal/teams/13/reward-eligibility")).andExpect(status().isNotFound)
+            .andExpect(jsonPath("$.message").value(ErrorMessage.TEAM_NOT_FOUND.message))
     }
 
     @Test
     fun `business failures have distinct public statuses and explanation`() {
         for ((failure, code) in mapOf(
-            TeamRequestFailure.NOT_LEADER to 403, TeamRequestFailure.TEAM_TYPE_FORBIDDEN to 403,
-            TeamRequestFailure.TEAM_NOT_FOUND to 404, TeamRequestFailure.MEMBERSHIP_NOT_FOUND to 404,
-            TeamRequestFailure.LEAVE_ALREADY_REQUESTED to 409, TeamRequestFailure.ACTOR_GRACE_EXPIRED to 409,
-            TeamRequestFailure.TEAM_INACTIVE to 409,
+            TeamLeaderRequiredException() to 403, TeamLeaveTypeForbiddenException() to 403,
+            TeamNotFoundException() to 404, TeamMembershipNotFoundException() to 404,
+            TeamLeaveAlreadyRequestedException() to 409, TeamLeaveGraceExpiredException() to 409,
+            TeamInactiveException() to 409,
         )) {
             repository.failure = failure
             submit("""{"reason":"leaving"}""").andExpect(status().`is`(code))
-                .andExpect(jsonPath("$.message").value(failure.description))
+                .andExpect(jsonPath("$.message").value(failure.errorMessage.message))
         }
     }
 
     private data class Submission(val teamId: Long, val actorId: Long, val targetId: Long, val reason: String)
     private class RecordingTeams : TeamRepository {
         var submission: Submission? = null
-        var failure: TeamRequestFailure? = null
+        var failure: BusinessBaseException? = null
         override fun findEligibility(teamId: Long) = if (teamId == 12L) TeamEligibility("ADMIN", "CLOSING") else null
         override fun requestLeave(teamId: Long, actorId: Long, targetId: Long, reason: String): Long {
-            failure?.let { throw TeamRequestException(it) }
+            failure?.let { throw it }
             submission = Submission(teamId, actorId, targetId, reason)
             return 45
         }

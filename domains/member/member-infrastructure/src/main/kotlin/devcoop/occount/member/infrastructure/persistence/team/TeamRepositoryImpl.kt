@@ -1,7 +1,12 @@
 package devcoop.occount.member.infrastructure.persistence.team
 
-import devcoop.occount.member.application.exception.TeamRequestException
-import devcoop.occount.member.application.exception.TeamRequestFailure
+import devcoop.occount.member.application.exception.TeamInactiveException
+import devcoop.occount.member.application.exception.TeamLeaderRequiredException
+import devcoop.occount.member.application.exception.TeamLeaveAlreadyRequestedException
+import devcoop.occount.member.application.exception.TeamLeaveGraceExpiredException
+import devcoop.occount.member.application.exception.TeamLeaveTypeForbiddenException
+import devcoop.occount.member.application.exception.TeamMembershipNotFoundException
+import devcoop.occount.member.application.exception.TeamNotFoundException
 import devcoop.occount.member.application.output.TeamEligibility
 import devcoop.occount.member.application.output.TeamRepository
 import org.springframework.dao.DuplicateKeyException
@@ -25,22 +30,22 @@ class TeamRepositoryImpl(private val jdbc: JdbcTemplate) : TeamRepository {
             "SELECT team_type, status, leader_user_id FROM team WHERE team_id = ? FOR UPDATE",
             { rs, _ -> LockedTeam(rs.getString("team_type"), rs.getString("status"), rs.getObject("leader_user_id") as Long?) },
             teamId,
-        ).singleOrNull() ?: fail(TeamRequestFailure.TEAM_NOT_FOUND)
-        if (team.type != "USER") fail(TeamRequestFailure.TEAM_TYPE_FORBIDDEN)
-        if (team.status != "ACTIVE") fail(TeamRequestFailure.TEAM_INACTIVE)
+        ).singleOrNull() ?: throw TeamNotFoundException()
+        if (team.type != "USER") throw TeamLeaveTypeForbiddenException()
+        if (team.status != "ACTIVE") throw TeamInactiveException()
         val removal = actorId != targetId
-        if (removal && team.leaderId != actorId) fail(TeamRequestFailure.NOT_LEADER)
+        if (removal && team.leaderId != actorId) throw TeamLeaderRequiredException()
 
         // The team lock serializes requests for both the leader and the target.
         val actorMembership = lockMembership(teamId, actorId)
         val targetMembership = if (removal) lockMembership(teamId, targetId) else actorMembership
-        if (lockLeaveRequest(targetMembership) != null) fail(TeamRequestFailure.LEAVE_ALREADY_REQUESTED)
+        if (lockLeaveRequest(targetMembership) != null) throw TeamLeaveAlreadyRequestedException()
         val actorRequest = if (removal) lockLeaveRequest(actorMembership) else null
 
         // Sample UTC after lock waits so a blocked removal cannot use stale leader authority.
         val now = checkNotNull(jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime::class.java))
         if (actorRequest != null && (actorRequest.completed || !now.isBefore(actorRequest.requestedAt.plusDays(7)))) {
-            fail(TeamRequestFailure.ACTOR_GRACE_EXPIRED)
+            throw TeamLeaveGraceExpiredException()
         }
 
         val keys = GeneratedKeyHolder()
@@ -60,7 +65,7 @@ class TeamRepositoryImpl(private val jdbc: JdbcTemplate) : TeamRepository {
             }, keys)
         } catch (ex: DuplicateKeyException) {
             // membership_id is the only caller-controlled unique key on this insert.
-            fail(TeamRequestFailure.LEAVE_ALREADY_REQUESTED)
+            throw TeamLeaveAlreadyRequestedException()
         }
         return checkNotNull(keys.key).toLong()
     }
@@ -68,15 +73,13 @@ class TeamRepositoryImpl(private val jdbc: JdbcTemplate) : TeamRepository {
     private fun lockMembership(teamId: Long, userId: Long): Long = jdbc.query(
         "SELECT membership_id FROM team_member WHERE team_id = ? AND active_user_id = ? FOR UPDATE",
         { rs, _ -> rs.getLong("membership_id") }, teamId, userId,
-    ).singleOrNull() ?: fail(TeamRequestFailure.MEMBERSHIP_NOT_FOUND)
+    ).singleOrNull() ?: throw TeamMembershipNotFoundException()
 
     private fun lockLeaveRequest(membershipId: Long): LeaveRequest? = jdbc.query(
         "SELECT requested_at, completed_at FROM team_leave_request WHERE membership_id = ? FOR UPDATE",
         { rs, _ -> LeaveRequest(rs.getObject("requested_at", LocalDateTime::class.java), rs.getObject("completed_at") != null) },
         membershipId,
     ).singleOrNull()
-
-    private fun fail(failure: TeamRequestFailure): Nothing = throw TeamRequestException(failure)
 
     private data class LockedTeam(val type: String, val status: String, val leaderId: Long?)
     private data class LeaveRequest(val requestedAt: LocalDateTime, val completed: Boolean)

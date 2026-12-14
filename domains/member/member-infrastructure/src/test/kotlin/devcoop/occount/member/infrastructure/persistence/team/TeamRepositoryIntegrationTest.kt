@@ -1,7 +1,7 @@
 package devcoop.occount.member.infrastructure.persistence.team
 
-import devcoop.occount.member.application.exception.TeamRequestException
-import devcoop.occount.member.application.exception.TeamRequestFailure
+import devcoop.occount.core.common.error.ErrorMessage
+import devcoop.occount.core.common.exception.BusinessBaseException
 import devcoop.occount.member.application.output.TeamEligibility
 import devcoop.occount.member.application.output.TeamRepository
 import org.junit.jupiter.api.Assertions.*
@@ -79,10 +79,10 @@ class TeamRepositoryIntegrationTest @Autowired constructor(
 
     private fun requests() = jdbc.queryForObject("SELECT COUNT(*) FROM team_leave_request", Int::class.java)!!
 
-    private fun failure(expected: TeamRequestFailure, action: () -> Unit) {
+    private fun failure(expected: ErrorMessage, action: () -> Unit) {
         val before = requests()
-        val ex = assertThrows(TeamRequestException::class.java) { action() }
-        assertEquals(expected, ex.failure)
+        val ex = assertThrows(BusinessBaseException::class.java) { action() }
+        assertEquals(expected, ex.errorMessage)
         assertEquals(before, requests())
     }
 
@@ -123,15 +123,15 @@ class TeamRepositoryIntegrationTest @Autowired constructor(
 
     @Test
     fun `only active user teams accept requests`() {
-        failure(TeamRequestFailure.TEAM_NOT_FOUND) { repository.requestLeave(1, 202, 202, "leave") }
+        failure(ErrorMessage.TEAM_NOT_FOUND) { repository.requestLeave(1, 202, 202, "leave") }
         team(type = "ADMIN")
         member(1, 202)
-        failure(TeamRequestFailure.TEAM_TYPE_FORBIDDEN) { repository.requestLeave(1, 202, 202, "leave") }
+        failure(ErrorMessage.TEAM_LEAVE_TYPE_FORBIDDEN) { repository.requestLeave(1, 202, 202, "leave") }
         for ((index, status) in listOf("CLOSING", "CLOSED").withIndex()) {
             val id = index + 2L
             team(id, status = status)
             member(id, 202, team = id)
-            failure(TeamRequestFailure.TEAM_INACTIVE) { repository.requestLeave(id, 202, 202, "leave") }
+            failure(ErrorMessage.TEAM_INACTIVE) { repository.requestLeave(id, 202, 202, "leave") }
         }
     }
 
@@ -143,12 +143,12 @@ class TeamRepositoryIntegrationTest @Autowired constructor(
         member(11, 202, ended = true)
         member(12, 202, team = 2)
         member(13, 303)
-        failure(TeamRequestFailure.MEMBERSHIP_NOT_FOUND) { repository.requestLeave(1, 101, 202, "remove") }
-        failure(TeamRequestFailure.MEMBERSHIP_NOT_FOUND) { repository.requestLeave(1, 202, 202, "leave") }
+        failure(ErrorMessage.TEAM_MEMBERSHIP_NOT_FOUND) { repository.requestLeave(1, 101, 202, "remove") }
+        failure(ErrorMessage.TEAM_MEMBERSHIP_NOT_FOUND) { repository.requestLeave(1, 202, 202, "leave") }
         member(14, 202)
-        failure(TeamRequestFailure.NOT_LEADER) { repository.requestLeave(1, 303, 202, "remove") }
+        failure(ErrorMessage.TEAM_LEADER_REQUIRED) { repository.requestLeave(1, 303, 202, "remove") }
         jdbc.update("UPDATE team_member SET ended_at=CURRENT_TIMESTAMP WHERE membership_id=10")
-        failure(TeamRequestFailure.MEMBERSHIP_NOT_FOUND) { repository.requestLeave(1, 101, 202, "remove") }
+        failure(ErrorMessage.TEAM_MEMBERSHIP_NOT_FOUND) { repository.requestLeave(1, 101, 202, "remove") }
     }
 
     @Test
@@ -180,7 +180,7 @@ class TeamRepositoryIntegrationTest @Autowired constructor(
         } else {
             jdbc.update("UPDATE team_leave_request SET requested_at=DATEADD(DAY,-7,CURRENT_TIMESTAMP) WHERE request_id=?", id)
         }
-        failure(TeamRequestFailure.ACTOR_GRACE_EXPIRED) { repository.requestLeave(1, 101, 202, "remove") }
+        failure(ErrorMessage.TEAM_LEAVE_GRACE_EXPIRED) { repository.requestLeave(1, 101, 202, "remove") }
     }
 
     @Test
@@ -190,8 +190,8 @@ class TeamRepositoryIntegrationTest @Autowired constructor(
         member(11, 202)
         val id = repository.requestLeave(1, 202, 202, "leaving")
         fun assertDuplicate() {
-            failure(TeamRequestFailure.LEAVE_ALREADY_REQUESTED) { repository.requestLeave(1, 101, 202, "remove") }
-            failure(TeamRequestFailure.LEAVE_ALREADY_REQUESTED) { repository.requestLeave(1, 202, 202, "again") }
+            failure(ErrorMessage.TEAM_LEAVE_ALREADY_REQUESTED) { repository.requestLeave(1, 101, 202, "remove") }
+            failure(ErrorMessage.TEAM_LEAVE_ALREADY_REQUESTED) { repository.requestLeave(1, 202, 202, "again") }
         }
         assertDuplicate()
         jdbc.update("UPDATE team_leave_request SET requested_at=DATEADD(DAY,-7,CURRENT_TIMESTAMP) WHERE request_id=?", id)
@@ -217,7 +217,7 @@ class TeamRepositoryIntegrationTest @Autowired constructor(
             }.map { it.get(20, TimeUnit.SECONDS) }
             val (winner, success) = outcomes.single { it.second.isSuccess }
             val failure = outcomes.single { it.second.isFailure }.second.exceptionOrNull()
-            assertEquals(TeamRequestFailure.LEAVE_ALREADY_REQUESTED, assertInstanceOf(TeamRequestException::class.java, failure).failure)
+            assertEquals(ErrorMessage.TEAM_LEAVE_ALREADY_REQUESTED, assertInstanceOf(BusinessBaseException::class.java, failure).errorMessage)
             assertEquals(1, requests())
             val row = jdbc.queryForMap("SELECT * FROM team_leave_request WHERE request_id=?", success.getOrThrow())
             assertEquals(11L, row["membership_id"])

@@ -14,6 +14,15 @@ enum class ErrorMessage(
     USER_ALREADY_EXISTS("이미 존재하는 유저입니다."),
     INVALID_PASSWORD("비밀번호가 일치하지 않습니다."),
 
+    TEAM_NOT_FOUND("팀을 찾을 수 없습니다."),
+    TEAM_LEAVE_TYPE_FORBIDDEN("사용자 팀에서만 탈퇴를 신청할 수 있습니다."),
+    TEAM_INACTIVE("활성 상태의 팀이 아닙니다."),
+    TEAM_LEADER_REQUIRED("현재 팀장만 다른 팀원의 탈퇴를 요청할 수 있습니다."),
+    TEAM_MEMBERSHIP_NOT_FOUND("현재 팀 가입 정보를 찾을 수 없습니다."),
+    TEAM_LEAVE_ALREADY_REQUESTED("해당 팀원에 대한 탈퇴 신청이 이미 존재합니다."),
+    INVALID_TEAM_LEAVE_REASON("탈퇴 사유는 앞뒤 공백을 제외하고 1자 이상 500자 이하여야 합니다."),
+    TEAM_LEAVE_GRACE_EXPIRED("요청자의 팀 탈퇴가 이미 발효되었습니다."),
+
     OTP_NOT_FOUND("발송된 인증번호가 없습니다. 이메일 인증을 먼저 요청해주세요."),
     OTP_EXPIRED("인증번호가 만료되었습니다. 다시 요청해주세요."),
     OTP_MISMATCH("인증번호가 일치하지 않습니다."),
