@@ -26,26 +26,33 @@ class CreateKioskQrSessionUseCase(
         // 만료 직후 조회에는 EXPIRED를 돌려줄 수 있도록 여유를 두고 오래된 세션만 정리한다.
         kioskQrSessionRepository.deleteExpiredBefore(now.minusSeconds(CLEANUP_RETENTION_SECONDS))
 
+        val redemptionSecret = generateRandomValue()
         val session = kioskQrSessionRepository.save(
-            KioskQrSession.issue(sessionId = generateSessionId(), kioskId = kioskId, now = now),
+            KioskQrSession.issue(
+                sessionId = generateRandomValue(),
+                kioskId = kioskId,
+                redemptionSecretDigest = KioskQrSession.digestRedemptionSecret(redemptionSecret),
+                now = now,
+            ),
         )
-        return KioskQrSessionIssued(sessionId = session.sessionId, expiresAt = session.expiresAt)
+        return KioskQrSessionIssued(session.sessionId, redemptionSecret, session.expiresAt)
     }
 
-    private fun generateSessionId(): String {
-        val bytes = ByteArray(SESSION_ID_BYTE_LENGTH)
+    private fun generateRandomValue(): String {
+        val bytes = ByteArray(RANDOM_BYTE_LENGTH)
         secureRandom.nextBytes(bytes)
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
     companion object {
         // 256bit 난수 (UUID v4의 122bit보다 강함)
-        private const val SESSION_ID_BYTE_LENGTH = 32
+        private const val RANDOM_BYTE_LENGTH = 32
         private const val CLEANUP_RETENTION_SECONDS = 5 * 60L
     }
 }
 
-data class KioskQrSessionIssued(
+class KioskQrSessionIssued(
     val sessionId: String,
+    val redemptionSecret: String,
     val expiresAt: Instant,
 )
