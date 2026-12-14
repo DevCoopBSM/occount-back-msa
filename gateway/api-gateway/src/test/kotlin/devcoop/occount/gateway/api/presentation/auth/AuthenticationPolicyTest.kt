@@ -27,6 +27,22 @@ class AuthenticationPolicyTest {
     }
 
     @Test
+    fun `kiosk qr session approve requires member authentication while kiosk calls are bypassed`() {
+        assertEquals(
+            AuthenticationRule.Access.AUTHENTICATED,
+            policy.resolveAccess(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions/abc/approve"),
+        )
+        assertEquals(
+            AuthenticationRule.Access.PERMIT_ALL,
+            policy.resolveAccess(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions"),
+        )
+        assertEquals(
+            AuthenticationRule.Access.PERMIT_ALL,
+            policy.resolveAccess(HttpMethod.GET, "/api/v3/auth/kiosk/qr-sessions/abc"),
+        )
+    }
+
+    @Test
     fun `user list requires admin`() {
         assertEquals(AuthenticationRule.Access.ADMIN_ONLY, policy.resolveAccess(HttpMethod.GET, "/api/v3/users"))
     }

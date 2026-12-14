@@ -1,0 +1,183 @@
+package devcoop.occount.member.application.usecase.kioskqr
+
+import devcoop.occount.member.application.exception.KioskQrSessionAlreadyApprovedException
+import devcoop.occount.member.application.exception.KioskQrSessionExpiredException
+import devcoop.occount.member.application.exception.KioskQrSessionNotFoundException
+import devcoop.occount.member.application.exception.UserNotFoundException
+import devcoop.occount.member.application.kioskqr.KioskQrSession
+import devcoop.occount.member.application.kioskqr.KioskQrSessionStatus
+import devcoop.occount.member.application.support.FakeKioskQrSessionRepository
+import devcoop.occount.member.application.support.FakeTokenGenerator
+import devcoop.occount.member.application.support.FakeUserRepository
+import devcoop.occount.member.application.support.kioskQrSession
+import devcoop.occount.member.application.support.userFixture
+import java.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.Test
+
+@DisplayName("키오스크 QR 로그인 유스케이스 단위 테스트")
+class KioskQrSessionUseCaseTest {
+    private val userRepository = FakeUserRepository(initialUsers = listOf(userFixture(id = 1L)))
+
+    private fun poll(repository: FakeKioskQrSessionRepository) =
+        PollKioskQrSessionUseCase(repository, userRepository, FakeTokenGenerator())
+
+    private fun approve(repository: FakeKioskQrSessionRepository) =
+        ApproveKioskQrSessionUseCase(repository, userRepository)
+
+    @Test
+    @DisplayName("세션 발급 시 키오스크에 묶인 60초 만료의 PENDING 세션을 만들고 오래 만료된 세션을 정리한다")
+    fun `create issues pending session bound to kiosk`() {
+        val stale = kioskQrSession(sessionId = "stale", expiresAt = Instant.now().minusSeconds(3600))
+        val repository = FakeKioskQrSessionRepository(listOf(stale))
+
+        val issued = CreateKioskQrSessionUseCase(repository).create(kioskId = "7")
+
+        val saved = repository.findBySessionId(issued.sessionId)!!
+        assertEquals("7", saved.kioskId)
+        assertEquals(KioskQrSessionStatus.PENDING, saved.status)
+        assertEquals(KioskQrSession.TTL_SECONDS, saved.expiresAt.epochSecond - saved.createdAt.epochSecond)
+        assertTrue(issued.sessionId.length >= 32)
+        assertNull(repository.findBySessionId("stale"))
+    }
+
+    @Test
+    @DisplayName("세션 ID는 매번 다르게 발급된다")
+    fun `create issues unique session ids`() {
+        val useCase = CreateKioskQrSessionUseCase(FakeKioskQrSessionRepository())
+        val ids = (1..50).map { useCase.create("1").sessionId }.toSet()
+        assertEquals(50, ids.size)
+    }
+
+    @Test
+    @DisplayName("승인 전이면 PENDING을 돌려주고 토큰은 없다")
+    fun `poll returns pending`() {
+        val repository = FakeKioskQrSessionRepository(listOf(kioskQrSession()))
+
+        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+
+        assertEquals(KioskQrSessionStatus.PENDING, result.status)
+        assertNull(result.kioskToken)
+    }
+
+    @Test
+    @DisplayName("다른 키오스크가 조회하면 404로 처리한다")
+    fun `poll from another kiosk is not found`() {
+        val repository = FakeKioskQrSessionRepository(listOf(kioskQrSession(kioskId = "1")))
+
+        assertFailsWith<KioskQrSessionNotFoundException> {
+            poll(repository).poll(kioskId = "2", sessionId = "session-1")
+        }
+    }
+
+    @Test
+    @DisplayName("승인된 세션은 키오스크 토큰을 한 번만 내려주고 이후 조회는 404다")
+    fun `poll returns kiosk token once after approval`() {
+        val repository = FakeKioskQrSessionRepository(listOf(kioskQrSession()))
+        approve(repository).approve(userId = 1L, sessionId = "session-1")
+
+        val first = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+
+        assertEquals(KioskQrSessionStatus.APPROVED, first.status)
+        assertEquals("kiosk-1-ROLE_USER", first.kioskToken)
+        assertFailsWith<KioskQrSessionNotFoundException> {
+            poll(repository).poll(kioskId = "1", sessionId = "session-1")
+        }
+    }
+
+    @Test
+    @DisplayName("만료된 세션은 EXPIRED를 돌려주고 삭제한다")
+    fun `poll returns expired and deletes session`() {
+        val repository = FakeKioskQrSessionRepository(
+            listOf(kioskQrSession(expiresAt = Instant.now().minusSeconds(1))),
+        )
+
+        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+
+        assertEquals(KioskQrSessionStatus.EXPIRED, result.status)
+        assertNull(repository.findBySessionId("session-1"))
+    }
+
+    @Test
+    @DisplayName("만료 직전에 승인된 세션은 유예 시간 안에 토큰을 받을 수 있다")
+    fun `approved session is redeemable within grace period`() {
+        val repository = FakeKioskQrSessionRepository(
+            listOf(
+                kioskQrSession(
+                    status = KioskQrSessionStatus.APPROVED,
+                    approvedUserId = 1L,
+                    expiresAt = Instant.now().minusSeconds(5),
+                ),
+            ),
+        )
+
+        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+
+        assertEquals(KioskQrSessionStatus.APPROVED, result.status)
+    }
+
+    @Test
+    @DisplayName("유예 시간까지 지난 승인 세션은 EXPIRED다")
+    fun `approved session past grace period is expired`() {
+        val repository = FakeKioskQrSessionRepository(
+            listOf(
+                kioskQrSession(
+                    status = KioskQrSessionStatus.APPROVED,
+                    approvedUserId = 1L,
+                    expiresAt = Instant.now().minusSeconds(KioskQrSession.APPROVED_REDEEM_GRACE_SECONDS + 5),
+                ),
+            ),
+        )
+
+        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+
+        assertEquals(KioskQrSessionStatus.EXPIRED, result.status)
+        assertNull(result.kioskToken)
+    }
+
+    @Test
+    @DisplayName("없는 세션을 승인하면 404 예외")
+    fun `approve unknown session`() {
+        assertFailsWith<KioskQrSessionNotFoundException> {
+            approve(FakeKioskQrSessionRepository()).approve(userId = 1L, sessionId = "nope")
+        }
+    }
+
+    @Test
+    @DisplayName("이미 승인된 세션을 다시 승인하면 409 예외")
+    fun `approve twice`() {
+        val repository = FakeKioskQrSessionRepository(listOf(kioskQrSession()))
+        approve(repository).approve(userId = 1L, sessionId = "session-1")
+
+        assertFailsWith<KioskQrSessionAlreadyApprovedException> {
+            approve(repository).approve(userId = 1L, sessionId = "session-1")
+        }
+    }
+
+    @Test
+    @DisplayName("만료된 세션을 승인하면 409 예외")
+    fun `approve expired session`() {
+        val repository = FakeKioskQrSessionRepository(
+            listOf(kioskQrSession(expiresAt = Instant.now().minusSeconds(1))),
+        )
+
+        assertFailsWith<KioskQrSessionExpiredException> {
+            approve(repository).approve(userId = 1L, sessionId = "session-1")
+        }
+    }
+
+    @Test
+    @DisplayName("존재하지 않는 회원이면 승인하지 않는다")
+    fun `approve with unknown user`() {
+        val repository = FakeKioskQrSessionRepository(listOf(kioskQrSession()))
+
+        assertFailsWith<UserNotFoundException> {
+            approve(repository).approve(userId = 99L, sessionId = "session-1")
+        }
+        assertEquals(KioskQrSessionStatus.PENDING, repository.findBySessionId("session-1")!!.status)
+    }
+}
