@@ -54,8 +54,16 @@ class GatewayAuthenticationFilter(
             return authenticationFailureWriter.writeForbidden(exchange)
         }
 
+        if (access == AuthenticationRule.Access.MEMBER_ONLY && authenticatedUser.tokenType != MEMBER_TOKEN_TYPE) {
+            return authenticationFailureWriter.writeForbidden(exchange)
+        }
+
         val mutatedRequest = authenticatedRequestMutator.mutate(request, authenticatedUser)
             .mutate().headers { it.remove(AuthHeaders.KIOSK_ID) }.build()
         return chain.filter(exchange.mutate().request(mutatedRequest).build())
+    }
+
+    private companion object {
+        const val MEMBER_TOKEN_TYPE = "ACCESS_TOKEN"
     }
 }

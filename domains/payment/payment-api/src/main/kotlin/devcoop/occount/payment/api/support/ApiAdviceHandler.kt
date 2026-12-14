@@ -41,13 +41,19 @@ class ApiAdviceHandler {
             ErrorMessage.ITEM_NOT_FOUND,
             ErrorMessage.ITEM_NOT_SYNCHRONIZED,
             ErrorMessage.PAYMENT_LOG_NOT_FOUND,
+            ErrorMessage.TEAM_REWARD_TEAM_NOT_FOUND,
+            ErrorMessage.TEAM_REWARD_WALLET_NOT_FOUND,
             -> HttpStatus.NOT_FOUND
 
             ErrorMessage.USER_ALREADY_EXISTS,
             ErrorMessage.TRANSACTION_IN_PROGRESS,
+            ErrorMessage.TEAM_REWARD_KEY_CONFLICT,
+            ErrorMessage.TEAM_REWARD_NOT_ELIGIBLE,
+            ErrorMessage.TEAM_REWARD_OVERFLOW,
             -> HttpStatus.CONFLICT
 
             ErrorMessage.PAYMENT_TIMEOUT -> HttpStatus.REQUEST_TIMEOUT
+            ErrorMessage.TEAM_REWARD_ELIGIBILITY_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE
 
             ErrorMessage.PAYMENT_LOG_SAVE_FAILED,
             ErrorMessage.CHARGE_LOG_SAVE_FAILED,

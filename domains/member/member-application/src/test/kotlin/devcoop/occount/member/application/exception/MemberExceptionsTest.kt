@@ -25,6 +25,14 @@ class MemberExceptionsTest {
             OtpRateLimitException() to ErrorMessage.OTP_RATE_LIMITED,
             UserAlreadyExistsException() to ErrorMessage.USER_ALREADY_EXISTS,
             UserNotFoundException() to ErrorMessage.USER_NOT_FOUND,
+            TeamNotFoundException() to ErrorMessage.TEAM_NOT_FOUND,
+            TeamLeaveTypeForbiddenException() to ErrorMessage.TEAM_LEAVE_TYPE_FORBIDDEN,
+            TeamInactiveException() to ErrorMessage.TEAM_INACTIVE,
+            TeamLeaderRequiredException() to ErrorMessage.TEAM_LEADER_REQUIRED,
+            TeamMembershipNotFoundException() to ErrorMessage.TEAM_MEMBERSHIP_NOT_FOUND,
+            TeamLeaveAlreadyRequestedException() to ErrorMessage.TEAM_LEAVE_ALREADY_REQUESTED,
+            InvalidTeamLeaveReasonException() to ErrorMessage.INVALID_TEAM_LEAVE_REASON,
+            TeamLeaveGraceExpiredException() to ErrorMessage.TEAM_LEAVE_GRACE_EXPIRED,
         )
 
         assertAll(

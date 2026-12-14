@@ -11,11 +11,11 @@ info:
     - **ADMIN_ONLY**: 관리자 권한 토큰 필요
 
     ## 키오스크 헤더
-    - `X-Kiosk-Id`: 주문 생성·취소 시 필수. 키오스크 식별자
+    - `X-Kiosk-Id`: 주문 생성·취소, 키오스크 QR 세션 발급·조회 시 필수. 키오스크 식별자
 
     ## 토큰 발급
     - 회원: `POST /api/v3/auth/login`
-    - 키오스크 사용자: `POST /api/v3/auth/kiosk/login`
+    - 키오스크 사용자: `POST /api/v3/auth/kiosk/login`, 또는 QR 승인 후 `GET /api/v3/auth/kiosk/qr-sessions/{session_id}`
     - 발급된 토큰은 응답 `Authorization` 헤더에 포함됨
 
   version: 1.0.0
@@ -338,6 +338,160 @@ paths:
           description: 바코드 또는 PIN 불일치
         "429":
           description: PIN 실패 누적으로 인한 계정(barcode) 잠금 — 잠시 후 다시 시도
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v3/internal/teams/{teamId}/reward-eligibility:
+    get:
+      servers:
+        - url: http://member-api:8080
+          description: Internal member service
+      tags: [Member]
+      operationId: getInternalTeamRewardEligibility
+      summary: 내부 서비스용 그룹 유형 및 상태 조회
+      description: 회원 서비스 직접 호출 전용이며 게이트웨이에서는 사용할 수 없습니다.
+      parameters:
+        - {name: teamId, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: 그룹 유형과 상태
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [team_type, status]
+                properties:
+                  team_type: {type: string, enum: [ADMIN, USER]}
+                  status: {type: string, enum: [ACTIVE, CLOSING, CLOSED]}
+        '404':
+          description: 그룹을 찾을 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v3/auth/kiosk/qr-sessions:
+    post:
+      tags: [Auth]
+      operationId: createKioskQrSession
+      summary: 키오스크 QR 로그인 세션 발급
+      description: |
+        키오스크가 화면에 띄울 QR 로그인 세션을 발급합니다. (PERMIT_ALL, `X-Kiosk-Id` 필수)
+
+        - 요청 바디는 없습니다.
+        - 세션은 발급한 `X-Kiosk-Id` 에 묶이며 60초 뒤 만료됩니다. `expires_at` 이 지나면 새 세션을 발급받습니다.
+        - `qr_url` 은 폰 웹 승인 페이지 주소이며 키오스크는 이 문자열을 그대로 QR로 그립니다.
+        - `redemption_secret`은 발급받은 키오스크만 보관합니다. QR, URL 또는 로그에 넣지 않습니다.
+        - 요청마다 DB에 기록하므로 게이트웨이에서 IP당 분당 60회로 제한합니다. 세션 상태 조회와 승인은 제한하지 않습니다.
+      parameters:
+        - name: X-Kiosk-Id
+          in: header
+          required: true
+          description: 비어 있지 않은 64자 이하 문자열
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "201":
+          description: 세션 발급 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KioskQrSessionResponse'
+        "400":
+          description: X-Kiosk-Id 헤더 누락, 또는 비어 있거나 64자 초과 (KIOSK_QR_INVALID_KIOSK_ID)
+        "429":
+          description: 요청 한도 초과
+
+  /api/v3/auth/kiosk/qr-sessions/{sessionId}:
+    get:
+      tags: [Auth]
+      operationId: getKioskQrSession
+      summary: 키오스크 QR 로그인 세션 상태 조회
+      description: |
+        키오스크는 발급 시 받은 비밀값과 `X-Kiosk-Id`를 헤더에 넣어 상태를 조회합니다.
+
+        - `PENDING`: 아직 승인 전. 계속 조회합니다.
+        - `APPROVED`: 폰에서 승인됨. `Authorization: Bearer <token>` 응답 헤더로 키오스크 토큰
+          (`POST /auth/kiosk/login` 과 같은 KIOSK_TOKEN)을 **한 번만** 내려주고 세션을 소모합니다.
+          이후 조회는 404입니다. 만료 직전 승인에 대비해 만료 후 30초까지는 토큰을 받을 수 있습니다.
+        - `EXPIRED`: 만료됨. 새 세션을 발급받습니다. EXPIRED 응답 후 세션은 삭제되어 이후 조회는 404입니다.
+        - 세션을 만든 `X-Kiosk-Id` 와 다른 키오스크가 조회하면 404입니다.
+        - 키오스크는 404를 EXPIRED 와 똑같이 처리합니다.
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Kiosk-Id
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Kiosk-Redemption-Secret
+          in: header
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: 세션 상태
+          headers:
+            Authorization:
+              description: "status 가 APPROVED 일 때만 포함. Bearer <키오스크 JWT 토큰>"
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KioskQrSessionStatusResponse'
+        "400":
+          description: X-Kiosk-Id 헤더 누락
+        "404":
+          description: 세션 없음, 이미 소모됨, 또는 다른 키오스크의 세션 (KIOSK_QR_SESSION_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v3/auth/kiosk/qr-sessions/{sessionId}/approve:
+    post:
+      tags: [Auth]
+      operationId: approveKioskQrSession
+      summary: 키오스크 QR 로그인 승인 (폰 웹)
+      description: |
+        폰 웹에서 로그인한 회원이 키오스크 QR 세션을 승인합니다. (MEMBER_ONLY, `/auth/login` 의 ACCESS_TOKEN 만 허용)
+
+        - 키오스크 토큰(KIOSK_TOKEN)으로는 승인할 수 없습니다. 키오스크 토큰을 무한히 재발급받는 것을 막기 위함입니다.
+
+        - 요청 바디는 없습니다.
+        - 승인한 회원 기준으로 키오스크가 다음 조회에서 키오스크 토큰을 받습니다.
+        - 동시에 여러 번 승인해도 하나만 성공합니다.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: 승인 성공
+        "401":
+          description: 인증 실패
+        "403":
+          description: 회원 토큰(ACCESS_TOKEN)이 아닌 토큰 (ACCESS_DENIED)
+        "404":
+          description: 세션 없음 (KIOSK_QR_SESSION_NOT_FOUND) 또는 회원 없음 (USER_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "409":
+          description: 만료된 세션 (KIOSK_QR_SESSION_EXPIRED) 또는 이미 승인된 세션 (KIOSK_QR_SESSION_ALREADY_APPROVED)
           content:
             application/json:
               schema:
@@ -1546,6 +1700,85 @@ paths:
         "401":
           description: 인증 실패
 
+  /api/v3/users/me/teams/{teamId}/leave-requests:
+    post:
+      tags: [Member]
+      operationId: requestTeamLeave
+      summary: 사용자 그룹 자진 탈퇴 또는 팀장의 강제 탈퇴 신청
+      description: >-
+        두 유형 모두 사유가 필수입니다. 신청 직후에는 구성원 자격을 변경하지 않습니다.
+        기본값은 비활성으로, 이 경로는 등록되지 않습니다(404).
+        탈퇴 신청을 처리하는 finalizer를 배포한 후에만 member-api의 app.team-leave.enabled=true로 활성화하세요.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: teamId, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500, description: 공백만 입력할 수 없습니다.}
+                target_user_id: {type: integer, format: int64, nullable: true, description: 생략하면 본인 탈퇴입니다.}
+      responses:
+        '201':
+          description: 탈퇴 신청 기록 완료
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [request_id]
+                properties:
+                  request_id: {type: integer, format: int64}
+        '400': {description: 잘못된 대상 또는 사유}
+        '401': {description: 인증 필요}
+        '403': {description: 신청 권한 없음}
+        '404': {description: 경로가 비활성 상태이거나 그룹 또는 대상 구성원을 찾을 수 없음}
+        '409': {description: 중복 신청 또는 그룹 상태 충돌}
+
+  /api/v3/wallet/admin/teams/{teamId}/rewards:
+    post:
+      tags: [Wallet]
+      operationId: grantTeamReward
+      summary: 관리자 그룹 대회 보상 지급 (ADMIN_ONLY)
+      description: >-
+        개설된 활성 관리자 그룹 지갑에 지급합니다. 1인 그룹도 가능하며 유상 충전 한도는 적용하지 않습니다.
+        동일 지급을 재시도할 때는 같은 operation_key를 보내야 합니다. 성공한 요청의 재전송은 최초 결과를 반환합니다.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: teamId, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, operation_key]
+              properties:
+                amount: {type: integer, format: int64, minimum: 1}
+                operation_key: {type: string, minLength: 1, maxLength: 128, description: 지급 단위 고유 ASCII 키}
+                reason: {type: string, maxLength: 500, nullable: true}
+      responses:
+        '200':
+          description: 최초 지급 또는 이미 완료된 동일 요청의 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tx_id, balance_after, funding_round]
+                properties:
+                  tx_id: {type: integer, format: int64}
+                  balance_after: {type: integer, format: int64}
+                  funding_round: {type: integer, format: int64}
+        '400': {description: 잘못된 지급 요청}
+        '401': {description: 인증 필요}
+        '403': {description: 관리자 권한 없음}
+        '404': {description: 지급 대상을 찾을 수 없음}
+        '409': {description: 지급 불가 상태 또는 요청 키 충돌}
+        '503': {description: 그룹 자격 조회 불가. 같은 키로 재시도하세요.}
+
   /api/v3/wallet/admin/charge:
     post:
       tags: [Wallet]
@@ -2603,6 +2836,35 @@ components:
         user_pin:
           type: string
           description: PIN 번호
+
+    KioskQrSessionResponse:
+      type: object
+      required: [session_id, qr_url, expires_at, redemption_secret]
+      properties:
+        session_id:
+          type: string
+          description: 추측할 수 없는 256bit 난수 (base64url)
+          example: "q8Zp3m6fV0d4Yt0vK7m2c9a1b2c3d4e5f6g7h8i9j0k"
+        redemption_secret:
+          type: string
+          description: 세션 ID와 독립적인 일회 발급 비밀값. 키오스크의 폴링 헤더에만 사용합니다.
+        qr_url:
+          type: string
+          description: 폰 웹 승인 페이지 주소. 키오스크는 그대로 QR로 그린다
+          example: "https://occount.bsm-aripay.kr/kiosk-login?session=q8Zp3m6fV0d4Yt0vK7m2c9a1b2c3d4e5f6g7h8i9j0k"
+        expires_at:
+          type: string
+          format: date-time
+          description: 만료 시각 (ISO-8601, UTC)
+          example: "2026-12-13T14:28:40Z"
+
+    KioskQrSessionStatusResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [PENDING, APPROVED, EXPIRED]
 
     ChangePasswordRequest:
       type: object

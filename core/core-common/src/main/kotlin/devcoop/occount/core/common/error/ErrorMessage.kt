@@ -14,6 +14,15 @@ enum class ErrorMessage(
     USER_ALREADY_EXISTS("이미 존재하는 유저입니다."),
     INVALID_PASSWORD("비밀번호가 일치하지 않습니다."),
 
+    TEAM_NOT_FOUND("팀을 찾을 수 없습니다."),
+    TEAM_LEAVE_TYPE_FORBIDDEN("사용자 팀에서만 탈퇴를 신청할 수 있습니다."),
+    TEAM_INACTIVE("활성 상태의 팀이 아닙니다."),
+    TEAM_LEADER_REQUIRED("현재 팀장만 다른 팀원의 탈퇴를 요청할 수 있습니다."),
+    TEAM_MEMBERSHIP_NOT_FOUND("현재 팀 가입 정보를 찾을 수 없습니다."),
+    TEAM_LEAVE_ALREADY_REQUESTED("해당 팀원에 대한 탈퇴 신청이 이미 존재합니다."),
+    INVALID_TEAM_LEAVE_REASON("탈퇴 사유는 앞뒤 공백을 제외하고 1자 이상 500자 이하여야 합니다."),
+    TEAM_LEAVE_GRACE_EXPIRED("요청자의 팀 탈퇴가 이미 발효되었습니다."),
+
     OTP_NOT_FOUND("발송된 인증번호가 없습니다. 이메일 인증을 먼저 요청해주세요."),
     OTP_EXPIRED("인증번호가 만료되었습니다. 다시 요청해주세요."),
     OTP_MISMATCH("인증번호가 일치하지 않습니다."),
@@ -28,6 +37,10 @@ enum class ErrorMessage(
     KIOSK_LOGIN_LOCKED("로그인 시도 횟수를 초과했습니다. 잠시 후 다시 시도해주세요."),
     PIN_CHANGE_TICKET_NOT_FOUND("비밀번호 확인이 필요합니다. 비밀번호 확인을 먼저 진행해주세요."),
     PIN_CHANGE_TICKET_EXPIRED("비밀번호 확인이 만료되었습니다. 비밀번호 확인을 다시 진행해주세요."),
+    KIOSK_QR_SESSION_NOT_FOUND("존재하지 않는 키오스크 QR입니다."),
+    KIOSK_QR_SESSION_EXPIRED("만료된 키오스크 QR입니다. 키오스크에 표시된 새 QR을 다시 찍어주세요."),
+    KIOSK_QR_SESSION_ALREADY_APPROVED("이미 승인된 키오스크 QR입니다."),
+    KIOSK_QR_INVALID_KIOSK_ID("키오스크 ID가 올바르지 않습니다."),
 
 
     INVALID_CONTRIBUTION_DEPOSIT_AMOUNT("출자금 납입 신청 금액은 0보다 커야 합니다."),
@@ -88,6 +101,13 @@ enum class ErrorMessage(
     PAYMENT_LOG_SAVE_FAILED("결제 로그 저장에 실패했습니다."),
     CHARGE_LOG_SAVE_FAILED("충전 기록 저장에 실패했습니다."),
     KIOSK_TERMINAL_NOT_FOUND("등록되지 않은 키오스크입니다."),
+    INVALID_TEAM_REWARD("잘못된 팀 리워드 지급 요청입니다."),
+    TEAM_REWARD_TEAM_NOT_FOUND("리워드를 지급할 팀을 찾을 수 없습니다."),
+    TEAM_REWARD_WALLET_NOT_FOUND("팀 포인트 지갑을 찾을 수 없습니다."),
+    TEAM_REWARD_NOT_ELIGIBLE("현재 리워드를 지급할 수 없는 팀입니다."),
+    TEAM_REWARD_KEY_CONFLICT("다른 거래에 사용된 리워드 요청 키입니다."),
+    TEAM_REWARD_OVERFLOW("팀 포인트 잔액 또는 지급 회차가 허용 범위를 초과합니다."),
+    TEAM_REWARD_ELIGIBILITY_UNAVAILABLE("팀 리워드 지급 자격을 확인할 수 없습니다."),
 
     INQUIRY_NOT_FOUND("문의 정보를 찾을 수 없습니다."),
     INQUIRY_ACCESS_DENIED("해당 문의에 접근할 수 없습니다."),

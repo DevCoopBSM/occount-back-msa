@@ -42,7 +42,12 @@ jwt:
   secret-key: ${JWT_SECRET_KEY}
 
 app:
+  team-leave:
+    enabled: ${TEAM_LEAVE_ENABLED:false}
   default-pin: ${DEFAULT_PIN:0000}
+  kiosk-qr:
+    # 키오스크가 QR로 그리는 폰 웹 승인 페이지 주소. ?session=<sessionId> 가 붙는다.
+    login-url: ${KIOSK_QR_LOGIN_URL}
   encryption:
     secret-key: ${ENCRYPTION_SECRET_KEY}
   startup-warmup:

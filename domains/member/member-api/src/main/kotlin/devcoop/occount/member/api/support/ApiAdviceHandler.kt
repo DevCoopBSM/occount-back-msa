@@ -61,8 +61,14 @@ class ApiAdviceHandler {
 
             ErrorMessage.IDENTITY_VERIFICATION_FAILED -> HttpStatus.BAD_GATEWAY
 
+            ErrorMessage.TEAM_LEAVE_TYPE_FORBIDDEN,
+            ErrorMessage.TEAM_LEADER_REQUIRED,
+            -> HttpStatus.FORBIDDEN
+
             ErrorMessage.IDENTITY_NOT_VERIFIED -> HttpStatus.BAD_REQUEST
 
+            ErrorMessage.TEAM_NOT_FOUND,
+            ErrorMessage.TEAM_MEMBERSHIP_NOT_FOUND,
             ErrorMessage.USER_NOT_FOUND,
             ErrorMessage.CONTRIBUTION_DEPOSIT_REQUEST_NOT_FOUND,
             ErrorMessage.CONTRIBUTION_WITHDRAWAL_REQUEST_NOT_FOUND,
@@ -70,12 +76,18 @@ class ApiAdviceHandler {
             ErrorMessage.ITEM_NOT_SYNCHRONIZED,
             ErrorMessage.PAYMENT_LOG_NOT_FOUND,
             ErrorMessage.OTP_NOT_FOUND,
+            ErrorMessage.KIOSK_QR_SESSION_NOT_FOUND,
             -> HttpStatus.NOT_FOUND
 
+            ErrorMessage.TEAM_INACTIVE,
+            ErrorMessage.TEAM_LEAVE_ALREADY_REQUESTED,
+            ErrorMessage.TEAM_LEAVE_GRACE_EXPIRED,
             ErrorMessage.USER_ALREADY_EXISTS,
             ErrorMessage.TRANSACTION_IN_PROGRESS,
             ErrorMessage.CONTRIBUTION_DEPOSIT_REQUEST_ALREADY_PROCESSED,
             ErrorMessage.CONTRIBUTION_WITHDRAWAL_REQUEST_ALREADY_PROCESSED,
+            ErrorMessage.KIOSK_QR_SESSION_EXPIRED,
+            ErrorMessage.KIOSK_QR_SESSION_ALREADY_APPROVED,
             -> HttpStatus.CONFLICT
 
             ErrorMessage.PAYMENT_TIMEOUT -> HttpStatus.REQUEST_TIMEOUT

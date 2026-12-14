@@ -24,7 +24,8 @@ class JwtTokenAuthenticator(
     private fun buildAuthPrincipal(claims: Claims): AuthenticatedUser {
         val userId = claims.subject?.toLongOrNull() ?: throw InvalidTokenException()
         val role = claims["role"]?.toString()?.takeIf { it.isNotBlank() } ?: throw InvalidTokenException()
-        return AuthenticatedUser(userId, role)
+        val tokenType = claims["tokenType"]?.toString()
+        return AuthenticatedUser(userId, role, tokenType)
     }
 
     private fun getTokenBody(token: String): Claims {

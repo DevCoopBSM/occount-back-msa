@@ -14,4 +14,7 @@ dependencies {
     implementation 'org.springframework.kafka:spring-kafka'
     implementation 'tools.jackson.module:jackson-module-kotlin'
     implementation 'io.micrometer:micrometer-tracing'
+
+    testRuntimeOnly 'com.h2database:h2'
+    testRuntimeOnly 'com.mysql:mysql-connector-j'
 }

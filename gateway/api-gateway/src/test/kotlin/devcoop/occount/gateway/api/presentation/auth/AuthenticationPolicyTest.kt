@@ -10,8 +10,36 @@ class AuthenticationPolicyTest {
     private val policy = AuthenticationPolicy()
 
     @Test
+    fun `team rewards require admin but leave requests accept an authenticated member`() {
+        assertEquals(
+            AuthenticationRule.Access.ADMIN_ONLY,
+            policy.resolveAccess(HttpMethod.POST, "/api/v3/wallet/admin/teams/42/rewards"),
+        )
+        assertEquals(
+            AuthenticationRule.Access.AUTHENTICATED,
+            policy.resolveAccess(HttpMethod.POST, "/api/v3/users/me/teams/42/leave-requests"),
+        )
+    }
+
+    @Test
     fun `auth path is bypassed`() {
         assertEquals(AuthenticationRule.Access.PERMIT_ALL, policy.resolveAccess(HttpMethod.POST, "/api/v3/auth/login"))
+    }
+
+    @Test
+    fun `kiosk qr session approve requires member token while kiosk calls are bypassed`() {
+        assertEquals(
+            AuthenticationRule.Access.MEMBER_ONLY,
+            policy.resolveAccess(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions/abc/approve"),
+        )
+        assertEquals(
+            AuthenticationRule.Access.PERMIT_ALL,
+            policy.resolveAccess(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions"),
+        )
+        assertEquals(
+            AuthenticationRule.Access.PERMIT_ALL,
+            policy.resolveAccess(HttpMethod.GET, "/api/v3/auth/kiosk/qr-sessions/abc"),
+        )
     }
 
     @Test
