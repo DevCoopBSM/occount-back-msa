@@ -14,20 +14,36 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.boot.persistence.autoconfigure.EntityScan
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @DataJpaTest
 @DisplayName("키오스크 QR 세션 저장소 JPA 테스트")
 class KioskQrSessionRepositoryImplTest @Autowired constructor(
-    kioskQrSessionJpaRepository: KioskQrSessionJpaRepository,
+    private val kioskQrSessionJpaRepository: KioskQrSessionJpaRepository,
+    transactionManager: PlatformTransactionManager,
 ) {
     private val repository = KioskQrSessionRepositoryImpl(kioskQrSessionJpaRepository)
+    private val transaction = TransactionTemplate(transactionManager)
+
+    private fun issueSession(sessionId: String, now: Instant) = KioskQrSession.issue(
+        sessionId = sessionId,
+        kioskId = "1",
+        redemptionSecretDigest = KioskQrSession.digestRedemptionSecret("fixture"),
+        now = now,
+    )
 
     @Test
     @DisplayName("대기 중 세션만 한 번 승인되고, 승인된 세션은 한 번만 소모된다")
     fun `approve and consume only once`() {
         val now = Instant.now()
-        repository.save(KioskQrSession.issue(sessionId = "s1", kioskId = "1", now = now))
+        repository.save(issueSession("s1", now))
 
         assertTrue(repository.approveIfPending("s1", userId = 10L, now = now))
         assertFalse(repository.approveIfPending("s1", userId = 11L, now = now))
@@ -42,10 +58,42 @@ class KioskQrSessionRepositoryImplTest @Autowired constructor(
     }
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("두 트랜잭션이 같은 승인 세션을 동시에 소모하면 하나만 성공한다")
+    fun `only one concurrent consumer wins`() {
+        val sessionId = "concurrent-consume"
+        val now = Instant.now()
+        transaction.executeWithoutResult {
+            repository.save(issueSession(sessionId, now))
+            assertTrue(repository.approveIfPending(sessionId, userId = 10L, now = now))
+        }
+
+        val ready = CyclicBarrier(2)
+        val workers = Executors.newFixedThreadPool(2)
+        try {
+            val contenders = List(2) {
+                workers.submit<Boolean> {
+                    transaction.execute {
+                        assertEquals(KioskQrSessionStatus.APPROVED, repository.findBySessionId(sessionId)?.status)
+                        ready.await(10, TimeUnit.SECONDS)
+                        repository.consumeIfApproved(sessionId)
+                    }!!
+                }
+            }
+            val results = contenders.map { it.get(20, TimeUnit.SECONDS) }
+            assertEquals(setOf(true, false), results.toSet())
+            assertNull(repository.findBySessionId(sessionId))
+        } finally {
+            workers.shutdownNow()
+            kioskQrSessionJpaRepository.deleteById(sessionId)
+        }
+    }
+
+    @Test
     @DisplayName("만료된 세션은 승인되지 않고, 대기 중 세션은 소모되지 않는다")
     fun `expired session cannot be approved and pending cannot be consumed`() {
         val issuedAt = Instant.now().minusSeconds(120)
-        repository.save(KioskQrSession.issue(sessionId = "s2", kioskId = "1", now = issuedAt))
+        repository.save(issueSession("s2", issuedAt))
 
         assertFalse(repository.approveIfPending("s2", userId = 10L, now = Instant.now()))
         assertFalse(repository.consumeIfApproved("s2"))
@@ -56,8 +104,8 @@ class KioskQrSessionRepositoryImplTest @Autowired constructor(
     @DisplayName("기준 시각 이전에 만료된 세션만 정리한다")
     fun `delete expired before threshold`() {
         val now = Instant.now()
-        repository.save(KioskQrSession.issue(sessionId = "old", kioskId = "1", now = now.minusSeconds(3600)))
-        repository.save(KioskQrSession.issue(sessionId = "fresh", kioskId = "1", now = now))
+        repository.save(issueSession("old", now.minusSeconds(3600)))
+        repository.save(issueSession("fresh", now))
 
         repository.deleteExpiredBefore(now.minusSeconds(300))
 
@@ -70,11 +118,11 @@ class KioskQrSessionRepositoryImplTest @Autowired constructor(
     fun `delete if stale keeps approved session within grace`() {
         val now = Instant.now()
         val expired = now.minusSeconds(KioskQrSession.TTL_SECONDS + 1)
-        repository.save(KioskQrSession.issue(sessionId = "pending-expired", kioskId = "1", now = expired))
-        repository.save(KioskQrSession.issue(sessionId = "pending-live", kioskId = "1", now = now))
-        repository.save(KioskQrSession.issue(sessionId = "approved-grace", kioskId = "1", now = expired))
+        repository.save(issueSession("pending-expired", expired))
+        repository.save(issueSession("pending-live", now))
+        repository.save(issueSession("approved-grace", expired))
         repository.save(
-            KioskQrSession.issue(sessionId = "approved-old", kioskId = "1", now = now.minusSeconds(3600)),
+            issueSession("approved-old", now.minusSeconds(3600)),
         )
         assertTrue(repository.approveIfPending("approved-grace", userId = 10L, now = expired))
         assertTrue(repository.approveIfPending("approved-old", userId = 10L, now = now.minusSeconds(3600)))

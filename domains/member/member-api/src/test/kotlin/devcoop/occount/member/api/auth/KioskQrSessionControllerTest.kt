@@ -12,7 +12,7 @@ import devcoop.occount.member.application.usecase.kioskqr.ApproveKioskQrSessionU
 import devcoop.occount.member.application.usecase.kioskqr.CreateKioskQrSessionUseCase
 import devcoop.occount.member.application.usecase.kioskqr.PollKioskQrSessionUseCase
 import org.hamcrest.Matchers.matchesPattern
-import org.hamcrest.Matchers.startsWith
+import com.jayway.jsonpath.JsonPath
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpHeaders
@@ -40,11 +40,22 @@ class KioskQrSessionControllerTest {
     @Test
     @DisplayName("세션 발급은 201과 session_id, qr_url, ISO-8601 expires_at을 돌려준다")
     fun `create returns session info`() {
-        mockMvc.perform(post("/auth/kiosk/qr-sessions").header(AuthHeaders.KIOSK_ID, "1"))
+        val result = mockMvc.perform(post("/auth/kiosk/qr-sessions").header(AuthHeaders.KIOSK_ID, "1"))
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.session_id").isString)
-            .andExpect(jsonPath("$.qr_url", startsWith("https://occount.test/kiosk-login?session=")))
+            .andExpect(jsonPath("$.redemption_secret", matchesPattern("[A-Za-z0-9_-]{43}")))
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
             .andExpect(jsonPath("$.expires_at", matchesPattern("\\d{4}-\\d{2}-\\d{2}T.*Z")))
+            .andReturn()
+
+        val body = result.response.contentAsString
+        val id = JsonPath.read<String>(body, "$.session_id")
+        val secret = JsonPath.read<String>(body, "$.redemption_secret")
+        assertEquals("https://occount.test/kiosk-login?session=$id", JsonPath.read<String>(body, "$.qr_url"))
+        mockMvc.perform(get("/auth/kiosk/qr-sessions/$id").header(AuthHeaders.KIOSK_ID, "1")
+            .header(AuthHeaders.KIOSK_REDEMPTION_SECRET, secret))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.redemption_secret").doesNotExist())
 
         assertEquals("1", repository.all().single().kioskId)
     }
@@ -69,10 +80,23 @@ class KioskQrSessionControllerTest {
     fun `poll pending`() {
         repository.save(kioskQrSession())
 
-        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "1"))
+        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "1").header(AuthHeaders.KIOSK_REDEMPTION_SECRET, "fixture-secret"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.status").value("PENDING"))
             .andExpect(header().doesNotExist(HttpHeaders.AUTHORIZATION))
+    }
+
+    @Test
+    fun `missing or incorrect secret cannot read an approved session`() {
+        repository.save(kioskQrSession(status = KioskQrSessionStatus.APPROVED, approvedUserId = 1L))
+        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "1"))
+            .andExpect(status().isBadRequest)
+            .andExpect(header().doesNotExist(HttpHeaders.AUTHORIZATION))
+        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "1")
+            .header(AuthHeaders.KIOSK_REDEMPTION_SECRET, "wrong"))
+            .andExpect(status().isNotFound)
+            .andExpect(header().doesNotExist(HttpHeaders.AUTHORIZATION))
+        assertEquals(KioskQrSessionStatus.APPROVED, repository.all().single().status)
     }
 
     @Test
@@ -80,7 +104,7 @@ class KioskQrSessionControllerTest {
     fun `poll from another kiosk`() {
         repository.save(kioskQrSession(kioskId = "1"))
 
-        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "2"))
+        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "2").header(AuthHeaders.KIOSK_REDEMPTION_SECRET, "fixture-secret"))
             .andExpect(status().isNotFound)
     }
 
@@ -93,12 +117,12 @@ class KioskQrSessionControllerTest {
             post("/auth/kiosk/qr-sessions/session-1/approve").header(AuthHeaders.AUTHENTICATED_USER_ID, "1"),
         ).andExpect(status().isNoContent)
 
-        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "1"))
+        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "1").header(AuthHeaders.KIOSK_REDEMPTION_SECRET, "fixture-secret"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.status").value("APPROVED"))
             .andExpect(header().string(HttpHeaders.AUTHORIZATION, "Bearer kiosk-1-ROLE_USER"))
 
-        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "1"))
+        mockMvc.perform(get("/auth/kiosk/qr-sessions/session-1").header(AuthHeaders.KIOSK_ID, "1").header(AuthHeaders.KIOSK_REDEMPTION_SECRET, "fixture-secret"))
             .andExpect(status().isNotFound)
     }
 
