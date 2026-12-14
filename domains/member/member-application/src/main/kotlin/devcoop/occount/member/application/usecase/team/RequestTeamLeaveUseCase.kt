@@ -10,7 +10,8 @@ data class TeamLeaveResponse(val requestId: Long)
 @Service
 class RequestTeamLeaveUseCase(private val teams: TeamRepository) {
     fun submit(teamId: Long, actorId: Long, request: TeamLeaveRequest): TeamLeaveResponse {
-        val reason = request.reason.trim()
+        // ICU [:space:] in the MySQL CHECK uses the Unicode White_Space property.
+        val reason = request.reason.trim { Character.isSpaceChar(it) || it in '\t'..'\r' || it == '\u0085' }
         if (reason.isEmpty() || reason.codePointCount(0, reason.length) > 500) {
             throw InvalidTeamLeaveReasonException()
         }

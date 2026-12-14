@@ -58,10 +58,10 @@ class TeamControllerTest {
         for (body in listOf("{}", """{"reason":null}""", """{"reason":"${"x".repeat(501)}"}""")) {
             submit(body).andExpect(status().isBadRequest)
         }
-        submit("""{"reason":" "}""").andExpect(status().isBadRequest)
+        submit("""{"reason":" \u0085\t\u2003"}""").andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.message").value(ErrorMessage.INVALID_TEAM_LEAVE_REASON.message))
         assertNull(repository.submission)
-        val limit = "x".repeat(500)
+        val limit = "\uD83C\uDF31".repeat(500)
         submit("""{"reason":" $limit "}""").andExpect(status().isCreated)
         assertEquals(limit, repository.submission?.reason)
     }
