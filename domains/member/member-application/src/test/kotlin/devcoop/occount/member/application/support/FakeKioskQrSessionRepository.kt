@@ -62,6 +62,7 @@ fun kioskQrSession(
 ): KioskQrSession = KioskQrSession(
     sessionId = sessionId,
     kioskId = kioskId,
+    redemptionSecretDigest = KioskQrSession.digestRedemptionSecret("fixture-secret"),
     status = status,
     approvedUserId = approvedUserId,
     expiresAt = expiresAt,

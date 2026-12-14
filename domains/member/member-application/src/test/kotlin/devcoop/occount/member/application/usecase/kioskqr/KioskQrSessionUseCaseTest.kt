@@ -8,12 +8,14 @@ import devcoop.occount.member.application.exception.UserNotFoundException
 import devcoop.occount.member.application.kioskqr.KioskQrSession
 import devcoop.occount.member.application.kioskqr.KioskQrSessionStatus
 import devcoop.occount.member.application.output.KioskQrSessionRepository
+import devcoop.occount.member.application.output.TokenGenerator
 import devcoop.occount.member.application.support.FakeKioskQrSessionRepository
 import devcoop.occount.member.application.support.FakeTokenGenerator
 import devcoop.occount.member.application.support.FakeUserRepository
 import devcoop.occount.member.application.support.kioskQrSession
 import devcoop.occount.member.application.support.userFixture
 import java.time.Instant
+import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -44,6 +46,10 @@ class KioskQrSessionUseCaseTest {
         assertEquals(KioskQrSessionStatus.PENDING, saved.status)
         assertEquals(KioskQrSession.TTL_SECONDS, saved.expiresAt.epochSecond - saved.createdAt.epochSecond)
         assertTrue(issued.sessionId.length >= 32)
+        assertEquals(32, Base64.getUrlDecoder().decode(issued.redemptionSecret).size)
+        assertTrue(issued.redemptionSecret != issued.sessionId)
+        assertEquals(KioskQrSession.digestRedemptionSecret(issued.redemptionSecret), saved.redemptionSecretDigest)
+        assertTrue(issued.redemptionSecret != saved.redemptionSecretDigest)
         assertNull(repository.findBySessionId("stale"))
     }
 
@@ -51,8 +57,9 @@ class KioskQrSessionUseCaseTest {
     @DisplayName("세션 ID는 매번 다르게 발급된다")
     fun `create issues unique session ids`() {
         val useCase = CreateKioskQrSessionUseCase(FakeKioskQrSessionRepository())
-        val ids = (1..50).map { useCase.create("1").sessionId }.toSet()
-        assertEquals(50, ids.size)
+        val issued = (1..50).map { useCase.create("1") }
+        assertEquals(50, issued.map { it.sessionId }.toSet().size)
+        assertEquals(50, issued.map { it.redemptionSecret }.toSet().size)
     }
 
     @Test
@@ -60,7 +67,7 @@ class KioskQrSessionUseCaseTest {
     fun `poll returns pending`() {
         val repository = FakeKioskQrSessionRepository(listOf(kioskQrSession()))
 
-        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1", redemptionSecret = "fixture-secret")
 
         assertEquals(KioskQrSessionStatus.PENDING, result.status)
         assertNull(result.kioskToken)
@@ -72,7 +79,7 @@ class KioskQrSessionUseCaseTest {
         val repository = FakeKioskQrSessionRepository(listOf(kioskQrSession(kioskId = "1")))
 
         assertFailsWith<KioskQrSessionNotFoundException> {
-            poll(repository).poll(kioskId = "2", sessionId = "session-1")
+            poll(repository).poll(kioskId = "2", sessionId = "session-1", redemptionSecret = "fixture-secret")
         }
     }
 
@@ -82,12 +89,12 @@ class KioskQrSessionUseCaseTest {
         val repository = FakeKioskQrSessionRepository(listOf(kioskQrSession()))
         approve(repository).approve(userId = 1L, sessionId = "session-1")
 
-        val first = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+        val first = poll(repository).poll(kioskId = "1", sessionId = "session-1", redemptionSecret = "fixture-secret")
 
         assertEquals(KioskQrSessionStatus.APPROVED, first.status)
         assertEquals("kiosk-1-ROLE_USER", first.kioskToken)
         assertFailsWith<KioskQrSessionNotFoundException> {
-            poll(repository).poll(kioskId = "1", sessionId = "session-1")
+            poll(repository).poll(kioskId = "1", sessionId = "session-1", redemptionSecret = "fixture-secret")
         }
     }
 
@@ -98,7 +105,7 @@ class KioskQrSessionUseCaseTest {
             listOf(kioskQrSession(expiresAt = Instant.now().minusSeconds(1))),
         )
 
-        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1", redemptionSecret = "fixture-secret")
 
         assertEquals(KioskQrSessionStatus.EXPIRED, result.status)
         assertNull(repository.findBySessionId("session-1"))
@@ -117,7 +124,7 @@ class KioskQrSessionUseCaseTest {
             ),
         )
 
-        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1", redemptionSecret = "fixture-secret")
 
         assertEquals(KioskQrSessionStatus.APPROVED, result.status)
     }
@@ -135,7 +142,7 @@ class KioskQrSessionUseCaseTest {
             ),
         )
 
-        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1")
+        val result = poll(repository).poll(kioskId = "1", sessionId = "session-1", redemptionSecret = "fixture-secret")
 
         assertEquals(KioskQrSessionStatus.EXPIRED, result.status)
         assertNull(result.kioskToken)
@@ -218,10 +225,67 @@ class KioskQrSessionUseCaseTest {
         }
 
         val result = PollKioskQrSessionUseCase(repository, userRepository, FakeTokenGenerator())
-            .poll(kioskId = "1", sessionId = "session-1")
+            .poll(kioskId = "1", sessionId = "session-1", redemptionSecret = "fixture-secret")
 
         assertEquals(KioskQrSessionStatus.APPROVED, result.status)
         assertTrue(result.kioskToken != null)
         assertNull(store.findBySessionId("session-1"))
+    }
+
+    @Test
+    fun `wrong secret cannot observe or mutate any session state`() {
+        for (session in listOf(
+            kioskQrSession(),
+            kioskQrSession(status = KioskQrSessionStatus.APPROVED, approvedUserId = 1L),
+            kioskQrSession(expiresAt = Instant.now().minusSeconds(1)),
+        )) {
+            val store = FakeKioskQrSessionRepository(listOf(session))
+            for (wrong in listOf("", session.sessionId, session.redemptionSecretDigest)) {
+                assertFailsWith<KioskQrSessionNotFoundException> {
+                    poll(store).poll(session.kioskId, session.sessionId, wrong)
+                }
+                assertEquals(session, store.findBySessionId(session.sessionId))
+            }
+        }
+    }
+
+    @Test
+    fun `lookup and signing failures leave approval available for retry`() {
+        val approved = kioskQrSession(status = KioskQrSessionStatus.APPROVED, approvedUserId = 1L)
+        val store = FakeKioskQrSessionRepository(listOf(approved))
+        val failingSigner = object : TokenGenerator by FakeTokenGenerator() {
+            override fun createKioskToken(userId: Long, role: String): String = error("signing unavailable")
+        }
+        assertFailsWith<UserNotFoundException> {
+            PollKioskQrSessionUseCase(store, FakeUserRepository(), failingSigner).poll("1", "session-1", "fixture-secret")
+        }
+        assertEquals(approved, store.findBySessionId("session-1"))
+        assertFailsWith<IllegalStateException> {
+            PollKioskQrSessionUseCase(store, userRepository, failingSigner).poll("1", "session-1", "fixture-secret")
+        }
+        assertEquals(approved, store.findBySessionId("session-1"))
+        assertEquals("kiosk-1-ROLE_USER", poll(store).poll("1", "session-1", "fixture-secret").kioskToken)
+    }
+
+    @Test
+    fun `losing consume discards prepared token`() {
+        val store = FakeKioskQrSessionRepository(listOf(kioskQrSession(status = KioskQrSessionStatus.APPROVED, approvedUserId = 1L)))
+        val calls = mutableListOf<String>()
+        val repository = object : KioskQrSessionRepository by store {
+            override fun consumeIfApproved(sessionId: String): Boolean {
+                calls += "consume"
+                return false
+            }
+        }
+        val signer = object : TokenGenerator by FakeTokenGenerator() {
+            override fun createKioskToken(userId: Long, role: String): String {
+                calls += "sign"
+                return "discarded-token"
+            }
+        }
+        assertFailsWith<KioskQrSessionNotFoundException> {
+            PollKioskQrSessionUseCase(repository, userRepository, signer).poll("1", "session-1", "fixture-secret")
+        }
+        assertEquals(listOf("sign", "consume"), calls)
     }
 }

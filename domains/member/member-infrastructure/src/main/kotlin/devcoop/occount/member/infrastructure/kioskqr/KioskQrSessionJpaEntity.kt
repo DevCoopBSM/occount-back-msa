@@ -23,6 +23,9 @@ class KioskQrSessionJpaEntity(
     @Column(nullable = false, length = 64)
     val kioskId: String,
 
+    @Column(nullable = false, updatable = false, length = 44)
+    val redemptionSecretDigest: String,
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     val status: KioskQrSessionStatus,
@@ -39,6 +42,7 @@ class KioskQrSessionJpaEntity(
     protected constructor() : this(
         sessionId = "",
         kioskId = "",
+        redemptionSecretDigest = "",
         status = KioskQrSessionStatus.PENDING,
         approvedUserId = null,
         expiresAt = Instant.EPOCH,

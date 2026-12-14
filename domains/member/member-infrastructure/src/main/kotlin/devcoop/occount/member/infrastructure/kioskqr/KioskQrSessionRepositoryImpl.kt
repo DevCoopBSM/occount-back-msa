@@ -53,6 +53,7 @@ class KioskQrSessionRepositoryImpl(
     private fun KioskQrSession.toEntity() = KioskQrSessionJpaEntity(
         sessionId = sessionId,
         kioskId = kioskId,
+        redemptionSecretDigest = redemptionSecretDigest,
         status = status,
         approvedUserId = approvedUserId,
         expiresAt = expiresAt,
@@ -62,6 +63,7 @@ class KioskQrSessionRepositoryImpl(
     private fun KioskQrSessionJpaEntity.toDomain() = KioskQrSession(
         sessionId = sessionId,
         kioskId = kioskId,
+        redemptionSecretDigest = redemptionSecretDigest,
         status = status,
         approvedUserId = approvedUserId,
         expiresAt = expiresAt,

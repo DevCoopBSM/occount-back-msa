@@ -1,6 +1,8 @@
 package devcoop.occount.member.application.kioskqr
 
+import java.security.MessageDigest
 import java.time.Instant
+import java.util.Base64
 
 /**
  * 키오스크 화면의 QR로 시작하는 PIN 없는 로그인 세션.
@@ -9,12 +11,18 @@ import java.time.Instant
 data class KioskQrSession(
     val sessionId: String,
     val kioskId: String,
+    val redemptionSecretDigest: String,
     val status: KioskQrSessionStatus,
     val approvedUserId: Long?,
     val expiresAt: Instant,
     val createdAt: Instant,
 ) {
     fun isIssuedBy(kioskId: String): Boolean = this.kioskId == kioskId
+
+    fun acceptsRedemptionSecret(secret: String): Boolean = MessageDigest.isEqual(
+        redemptionSecretDigest.toByteArray(Charsets.US_ASCII),
+        digestRedemptionSecret(secret).toByteArray(Charsets.US_ASCII),
+    )
 
     fun isApproved(): Boolean = status == KioskQrSessionStatus.APPROVED
 
@@ -39,9 +47,14 @@ data class KioskQrSession(
         fun isValidKioskId(kioskId: String): Boolean =
             kioskId.isNotBlank() && kioskId.length <= MAX_KIOSK_ID_LENGTH
 
-        fun issue(sessionId: String, kioskId: String, now: Instant = Instant.now()) = KioskQrSession(
+        fun digestRedemptionSecret(secret: String): String = Base64.getEncoder().encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(secret.toByteArray(Charsets.UTF_8)),
+        )
+
+        fun issue(sessionId: String, kioskId: String, redemptionSecretDigest: String, now: Instant = Instant.now()) = KioskQrSession(
             sessionId = sessionId,
             kioskId = kioskId,
+            redemptionSecretDigest = redemptionSecretDigest,
             status = KioskQrSessionStatus.PENDING,
             approvedUserId = null,
             expiresAt = now.plusSeconds(TTL_SECONDS),

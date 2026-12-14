@@ -9,6 +9,7 @@ import devcoop.occount.member.application.usecase.kioskqr.ApproveKioskQrSessionU
 import devcoop.occount.member.application.usecase.kioskqr.CreateKioskQrSessionUseCase
 import devcoop.occount.member.application.usecase.kioskqr.PollKioskQrSessionUseCase
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.http.CacheControl
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -34,26 +35,28 @@ class KioskQrSessionController(
     @Value("\${app.kiosk-qr.login-url}") private val kioskQrLoginUrl: String,
 ) {
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    fun create(@RequestHeader(AuthHeaders.KIOSK_ID) kioskId: String): KioskQrSessionResponse {
+    fun create(@RequestHeader(AuthHeaders.KIOSK_ID) kioskId: String): ResponseEntity<KioskQrSessionResponse> {
         val issued = createKioskQrSessionUseCase.create(kioskId)
-        return KioskQrSessionResponse(
+        val response = KioskQrSessionResponse(
             sessionId = issued.sessionId,
+            redemptionSecret = issued.redemptionSecret,
             qrUrl = UriComponentsBuilder.fromUriString(kioskQrLoginUrl)
                 .queryParam("session", issued.sessionId)
                 .build()
                 .toUriString(),
             expiresAt = issued.expiresAt,
         )
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(response)
     }
 
     @GetMapping("/{sessionId}")
     fun poll(
         @RequestHeader(AuthHeaders.KIOSK_ID) kioskId: String,
+        @RequestHeader(AuthHeaders.KIOSK_REDEMPTION_SECRET) redemptionSecret: String,
         @PathVariable sessionId: String,
     ): ResponseEntity<KioskQrSessionStatusResponse> {
-        val result = pollKioskQrSessionUseCase.poll(kioskId, sessionId)
-        val response = ResponseEntity.ok()
+        val result = pollKioskQrSessionUseCase.poll(kioskId, sessionId, redemptionSecret)
+        val response = ResponseEntity.ok().cacheControl(CacheControl.noStore())
         result.kioskToken?.let { response.header(HttpHeaders.AUTHORIZATION, "Bearer $it") }
         return response.body(KioskQrSessionStatusResponse(status = result.status))
     }

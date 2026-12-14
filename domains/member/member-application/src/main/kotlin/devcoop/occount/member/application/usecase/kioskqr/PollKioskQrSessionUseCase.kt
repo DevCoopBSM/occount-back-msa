@@ -20,11 +20,8 @@ class PollKioskQrSessionUseCase(
     private val userRepository: UserRepository,
     private val tokenGenerator: TokenGenerator,
 ) {
-    fun poll(kioskId: String, sessionId: String): KioskQrSessionPollResult {
-        // 다른 키오스크가 세션 ID만 알아내 토큰을 가져가지 못하도록 존재 여부를 노출하지 않는다.
-        val session = kioskQrSessionRepository.findBySessionId(sessionId)
-            ?.takeIf { it.isIssuedBy(kioskId) }
-            ?: throw KioskQrSessionNotFoundException()
+    fun poll(kioskId: String, sessionId: String, redemptionSecret: String): KioskQrSessionPollResult {
+        val session = findAuthorized(kioskId, sessionId, redemptionSecret)
 
         val now = Instant.now()
         if (session.isRedeemable(now)) {
@@ -36,8 +33,7 @@ class PollKioskQrSessionUseCase(
                 return KioskQrSessionPollResult(status = KioskQrSessionStatus.EXPIRED)
             }
             // 만료로 판단한 직후 승인이 끼어들어 삭제되지 않았다면 최신 상태로 한 번 더 판단한다.
-            val latest = kioskQrSessionRepository.findBySessionId(sessionId)
-                ?: throw KioskQrSessionNotFoundException()
+            val latest = findAuthorized(kioskId, sessionId, redemptionSecret)
             if (latest.isRedeemable(now)) {
                 return redeem(latest)
             }
@@ -46,16 +42,22 @@ class PollKioskQrSessionUseCase(
         return KioskQrSessionPollResult(status = KioskQrSessionStatus.PENDING)
     }
 
+    private fun findAuthorized(kioskId: String, sessionId: String, redemptionSecret: String): KioskQrSession =
+        kioskQrSessionRepository.findBySessionId(sessionId)
+            ?.takeIf { it.isIssuedBy(kioskId) && it.acceptsRedemptionSecret(redemptionSecret) }
+            ?: throw KioskQrSessionNotFoundException()
+
     private fun redeem(session: KioskQrSession): KioskQrSessionPollResult {
+        val user = userRepository.findById(requireNotNull(session.approvedUserId))
+            ?: throw UserNotFoundException()
+        val token = tokenGenerator.createKioskToken(user.getId(), user.getRole().name)
         // 동시 조회 중 소모에 성공한 한 요청만 토큰을 받는다.
         if (!kioskQrSessionRepository.consumeIfApproved(session.sessionId)) {
             throw KioskQrSessionNotFoundException()
         }
-        val user = userRepository.findById(requireNotNull(session.approvedUserId))
-            ?: throw UserNotFoundException()
         return KioskQrSessionPollResult(
             status = KioskQrSessionStatus.APPROVED,
-            kioskToken = tokenGenerator.createKioskToken(user.getId(), user.getRole().name),
+            kioskToken = token,
         )
     }
 }
