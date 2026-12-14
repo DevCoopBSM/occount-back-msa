@@ -343,6 +343,35 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v3/internal/teams/{teamId}/reward-eligibility:
+    get:
+      servers:
+        - url: http://member-api:8080
+          description: Internal member service
+      tags: [Member]
+      operationId: getInternalTeamRewardEligibility
+      summary: 내부 서비스용 그룹 유형 및 상태 조회
+      description: 회원 서비스 직접 호출 전용이며 게이트웨이에서는 사용할 수 없습니다.
+      parameters:
+        - {name: teamId, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: 그룹 유형과 상태
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [team_type, status]
+                properties:
+                  team_type: {type: string, enum: [ADMIN, USER]}
+                  status: {type: string, enum: [ACTIVE, CLOSING, CLOSED]}
+        '404':
+          description: 그룹을 찾을 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/v3/auth/kiosk/qr-sessions:
     post:
       tags: [Auth]
@@ -354,6 +383,7 @@ paths:
         - 요청 바디는 없습니다.
         - 세션은 발급한 `X-Kiosk-Id` 에 묶이며 60초 뒤 만료됩니다. `expires_at` 이 지나면 새 세션을 발급받습니다.
         - `qr_url` 은 폰 웹 승인 페이지 주소이며 키오스크는 이 문자열을 그대로 QR로 그립니다.
+        - `redemption_secret`은 발급받은 키오스크만 보관합니다. QR, URL 또는 로그에 넣지 않습니다.
         - 요청마다 DB에 기록하므로 게이트웨이에서 IP당 분당 60회로 제한합니다. 세션 상태 조회와 승인은 제한하지 않습니다.
       parameters:
         - name: X-Kiosk-Id
@@ -381,7 +411,7 @@ paths:
       operationId: getKioskQrSession
       summary: 키오스크 QR 로그인 세션 상태 조회
       description: |
-        키오스크가 1초 간격으로 세션 상태를 조회합니다. (PERMIT_ALL, `X-Kiosk-Id` 필수)
+        키오스크는 발급 시 받은 비밀값과 `X-Kiosk-Id`를 헤더에 넣어 상태를 조회합니다.
 
         - `PENDING`: 아직 승인 전. 계속 조회합니다.
         - `APPROVED`: 폰에서 승인됨. `Authorization: Bearer <token>` 응답 헤더로 키오스크 토큰
@@ -401,6 +431,10 @@ paths:
           required: true
           schema:
             type: string
+        - name: X-Kiosk-Redemption-Secret
+          in: header
+          required: true
+          schema: {type: string}
       responses:
         "200":
           description: 세션 상태
@@ -2805,12 +2839,15 @@ components:
 
     KioskQrSessionResponse:
       type: object
-      required: [session_id, qr_url, expires_at]
+      required: [session_id, qr_url, expires_at, redemption_secret]
       properties:
         session_id:
           type: string
           description: 추측할 수 없는 256bit 난수 (base64url)
           example: "q8Zp3m6fV0d4Yt0vK7m2c9a1b2c3d4e5f6g7h8i9j0k"
+        redemption_secret:
+          type: string
+          description: 세션 ID와 독립적인 일회 발급 비밀값. 키오스크의 폴링 헤더에만 사용합니다.
         qr_url:
           type: string
           description: 폰 웹 승인 페이지 주소. 키오스크는 그대로 QR로 그린다
