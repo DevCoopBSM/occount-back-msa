@@ -16,8 +16,10 @@ class RateLimitPolicy {
         rule(HttpMethod.POST, "/api/v3/auth/login", "auth-login", capacity = 10),
         // NOTE: kiosk/login은 공유 단말(여러 학생이 한 IP) 특성상 IP 기준 제한이 정상 사용자를 오탐한다.
         //       PIN 무차별 방어는 member 서비스의 barcode(계정)별 시도 제한(KioskLoginAttempt)에서 담당한다.
-        // NOTE: kiosk/qr-sessions/** 도 같은 이유로 제외한다. 키오스크가 1초 간격으로 상태를 조회하며,
+        // NOTE: kiosk/qr-sessions/{sessionId} 조회도 같은 이유로 제외한다. 키오스크가 1초 간격으로 상태를 조회하며,
         //       세션 ID 추측은 256bit 난수와 X-Kiosk-Id 바인딩으로 막는다.
+        // QR 세션 발급은 요청마다 DB 쓰기를 하므로 공유 IP의 키오스크 여러 대를 감안한 넉넉한 상한만 둔다.
+        rule(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions", "auth-kiosk-qr-session-create", capacity = 60),
         // IP 기준 이메일 폭탄 방어 (이메일별 60초 쿨다운과 별개)
         rule(HttpMethod.POST, "/api/v3/auth/email/send-otp", "auth-send-otp", capacity = 5),
         // 6자리 OTP 무차별 대입

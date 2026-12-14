@@ -7,8 +7,9 @@ import org.springframework.stereotype.Component
 class AuthenticationPolicy {
     private val rules = authenticationRules {
         rule("/api/v3/actuator/**").permitAll()
-        // 키오스크 QR 승인은 폰 웹의 회원 토큰으로 호출한다. /auth/** permitAll 보다 먼저 매칭돼야 한다.
-        rule(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions/{sessionId}/approve").authenticated()
+        // 키오스크 QR 승인은 폰 웹의 회원 토큰(ACCESS_TOKEN)으로만 호출한다. KIOSK_TOKEN 으로 승인하면
+        // 비밀번호·PIN 없이 키오스크 토큰을 계속 재발급받을 수 있다. /auth/** permitAll 보다 먼저 매칭돼야 한다.
+        rule(HttpMethod.POST, "/api/v3/auth/kiosk/qr-sessions/{sessionId}/approve").memberOnly()
         rule("/api/v3/auth").permitAll()
         rule("/api/v3/auth/**").permitAll()
 
