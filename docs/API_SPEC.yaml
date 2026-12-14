@@ -1671,7 +1671,10 @@ paths:
       tags: [Member]
       operationId: requestTeamLeave
       summary: 사용자 그룹 자진 탈퇴 또는 팀장의 강제 탈퇴 신청
-      description: 두 유형 모두 사유가 필수입니다. 신청 직후에는 구성원 자격을 변경하지 않습니다.
+      description: >-
+        두 유형 모두 사유가 필수입니다. 신청 직후에는 구성원 자격을 변경하지 않습니다.
+        기본값은 비활성으로, 이 경로는 등록되지 않습니다(404).
+        탈퇴 신청을 처리하는 finalizer를 배포한 후에만 member-api의 app.team-leave.enabled=true로 활성화하세요.
       security: [{BearerAuth: []}]
       parameters:
         - {name: teamId, in: path, required: true, schema: {type: integer, format: int64}}
@@ -1698,7 +1701,7 @@ paths:
         '400': {description: 잘못된 대상 또는 사유}
         '401': {description: 인증 필요}
         '403': {description: 신청 권한 없음}
-        '404': {description: 그룹 또는 대상 구성원을 찾을 수 없음}
+        '404': {description: 경로가 비활성 상태이거나 그룹 또는 대상 구성원을 찾을 수 없음}
         '409': {description: 중복 신청 또는 그룹 상태 충돌}
 
   /api/v3/wallet/admin/teams/{teamId}/rewards:

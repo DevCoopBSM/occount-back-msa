@@ -1,0 +1,13 @@
+package devcoop.occount.member.application.exception
+
+import devcoop.occount.core.common.error.ErrorMessage
+import devcoop.occount.core.common.exception.BusinessBaseException
+
+class TeamNotFoundException : BusinessBaseException(ErrorMessage.TEAM_NOT_FOUND)
+class TeamLeaveTypeForbiddenException : BusinessBaseException(ErrorMessage.TEAM_LEAVE_TYPE_FORBIDDEN)
+class TeamInactiveException : BusinessBaseException(ErrorMessage.TEAM_INACTIVE)
+class TeamLeaderRequiredException : BusinessBaseException(ErrorMessage.TEAM_LEADER_REQUIRED)
+class TeamMembershipNotFoundException : BusinessBaseException(ErrorMessage.TEAM_MEMBERSHIP_NOT_FOUND)
+class TeamLeaveAlreadyRequestedException : BusinessBaseException(ErrorMessage.TEAM_LEAVE_ALREADY_REQUESTED)
+class InvalidTeamLeaveReasonException : BusinessBaseException(ErrorMessage.INVALID_TEAM_LEAVE_REASON)
+class TeamLeaveGraceExpiredException : BusinessBaseException(ErrorMessage.TEAM_LEAVE_GRACE_EXPIRED)
