@@ -1,5 +1,6 @@
 package devcoop.occount.order.api.order
 
+import devcoop.occount.core.common.auth.AdminReceiptProof
 import devcoop.occount.core.common.auth.AuthHeaders
 import devcoop.occount.order.api.sse.DefaultOrderSseEmitterSupport
 import devcoop.occount.order.api.sse.OrderSseRegistry
@@ -213,6 +214,21 @@ class OrderControllerTest {
             .andExpect(jsonPath("$.payment.cardAmount").value(4000))
             .andExpect(jsonPath("$.payment.approvalNumber").value("ap-1"))
             .andExpect(jsonPath("$.payment.transactionId").value("tx-1"))
+    }
+
+    @Test
+    fun `public receipt never accepts admin privilege in place of ownership`() {
+        val order = receiptOrderFixture()
+        val mockMvc = buildMockMvc(initialOrders = listOf(order, order.copy(orderId = 2, userId = null)))
+        val proof = AdminReceiptProof(ByteArray(32))
+        for (id in 1L..2L) {
+            mockMvc.perform(
+                get("/orders/$id/receipt")
+                    .header(AuthHeaders.AUTHENTICATED_USER_ID, "999")
+                    .header(AuthHeaders.ADMIN_RECEIPT_PROOF, proof.issue(999, id))
+                    .header("X-Authenticated-User-Role", "ROLE_ADMIN"),
+            ).andExpect(status().isForbidden)
+        }
     }
 
     @Test

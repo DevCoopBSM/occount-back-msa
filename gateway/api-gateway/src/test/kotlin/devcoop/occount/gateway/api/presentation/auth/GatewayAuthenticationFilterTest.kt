@@ -1,5 +1,6 @@
 package devcoop.occount.gateway.api.presentation.auth
 
+import devcoop.occount.core.common.auth.AdminReceiptProof
 import devcoop.occount.gateway.api.application.AuthenticatedUser
 import devcoop.occount.gateway.api.presentation.GatewayAuthenticatedRequestMutator
 import devcoop.occount.gateway.api.presentation.AuthenticationFailureWriter
@@ -34,6 +35,7 @@ class GatewayAuthenticationFilterTest {
         tokenAuthenticator,
         authenticatedRequestMutator,
         authenticationFailureWriter,
+        AdminReceiptProof(ByteArray(32)),
     )
 
     @Test
