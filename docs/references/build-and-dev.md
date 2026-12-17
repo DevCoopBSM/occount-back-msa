@@ -48,6 +48,12 @@ For pull requests:
 - Update kiosks before enabling order token enforcement. Stop accepting new orders and let active orders finish before switching the order API. Old guest orders have no token and cannot use the protected endpoints after cutover; historical records are retained.
 - Route external order traffic only through the gateway, which supplies the trusted user ID. Do not log order access headers or guest creation response bodies.
 
+## Admin receipt deployment
+
+- Gateway and order-api must share the existing high-entropy Base64 `JWT_SECRET_KEY` (at least 32 decoded bytes) and synchronized clocks. Never use the local Compose key in production. Keep order-api private.
+- Deploy order-api first, then the gateway. Old gateways authenticate users but do not issue the signed admin receipt proof, so the new route returns 403 through them even for administrators. Enable the admin UI only after all gateways have rolled out.
+- The gateway replaces client-supplied proof headers and signs the authenticated user ID, order ID and timestamp only for web admins. The order service rejects missing, invalid or expired proofs before lookup (30-second lifetime, up to 5 seconds of forward clock skew). Do not log or expose `X-Admin-Receipt-Proof`; protect internal traffic against interception.
+
 ## Team rewards and leave requests
 
 Production rollout order (PR #140):

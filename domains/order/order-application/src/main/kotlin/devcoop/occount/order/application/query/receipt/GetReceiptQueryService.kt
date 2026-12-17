@@ -15,16 +15,21 @@ class GetReceiptQueryService(
     private val receiptResponseMapper: ReceiptResponseMapper,
 ) {
     fun getReceipt(orderId: Long, userId: Long): ReceiptResponse {
-        val order = orderRepository.findById(orderId) ?: throw OrderNotFoundException()
+        val order = findOrder(orderId)
         if (order.userId != userId) throw OrderAccessDeniedException()
-        validateReceiptAvailable(order)
-        return receiptResponseMapper.toResponse(order, resolvePaymentType(order))
+        return receiptFor(order)
     }
 
-    private fun validateReceiptAvailable(order: OrderAggregate) {
+    fun getAdminReceipt(orderId: Long): ReceiptResponse = receiptFor(findOrder(orderId))
+
+    private fun findOrder(orderId: Long): OrderAggregate =
+        orderRepository.findById(orderId) ?: throw OrderNotFoundException()
+
+    private fun receiptFor(order: OrderAggregate): ReceiptResponse {
         if (order.status != OrderStatus.COMPLETED || order.lines.isEmpty()) {
             throw OrderReceiptNotAvailableException()
         }
+        return receiptResponseMapper.toResponse(order, resolvePaymentType(order))
     }
 
     private fun resolvePaymentType(order: OrderAggregate): ReceiptPaymentType {

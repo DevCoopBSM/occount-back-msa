@@ -93,7 +93,7 @@ class OrderController(
         @AuthUser principal: AuthPrincipal,
     ): ResponseEntity<ReceiptResponse> {
         val response = getReceiptQueryService.getReceipt(orderId, principal.userId)
-        return ResponseEntity.ok(response)
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response)
     }
 
     @GetMapping("/statistics/sales-ranking")

@@ -1624,6 +1624,43 @@ paths:
         "409":
           description: 취소 불가 상태의 주문
 
+  /api/v3/orders/admin/{orderId}/receipt:
+    get:
+      tags: [Order]
+      operationId: getAdminOrderReceipt
+      summary: 관리자 주문 영수증 조회
+      description: |
+        웹 로그인 토큰(`ACCESS_TOKEN`)이면서 `ROLE_ADMIN`인 경우에만 허용합니다.
+        다른 회원 및 비회원 주문을 포함하여 `COMPLETED` 주문의 영수증을 조회합니다.
+        키오스크 토큰, 주문 토큰, 사용자 ID 또는 권한 헤더만으로는 조회할 수 없습니다.
+        주문 ID를 사용하며 결제 로그 ID로 조회하지 않습니다. 응답을 저장하지 마세요.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+          example: 1001
+      responses:
+        "200":
+          description: 관리자 영수증 조회 성공
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptResponse'
+        "401":
+          description: 토큰이 없거나 유효하지 않음
+        "403":
+          description: 웹 관리자 토큰이 아니거나 게이트웨이의 관리자 인증을 확인할 수 없음
+        "404":
+          description: 주문을 찾을 수 없음
+        "409":
+          description: 완료되지 않았거나 상품 스냅샷 또는 결제 정보가 없어 영수증을 조회할 수 없음
+
   /api/v3/orders/{orderId}/receipt:
     get:
       tags: [Order]
@@ -1633,6 +1670,7 @@ paths:
         완료된 주문의 영수증 정보를 조회합니다. (AUTHENTICATED)
 
         - 로그인 사용자와 주문의 `user_id`가 같아야 조회할 수 있습니다. 비회원 주문은 조회할 수 없습니다.
+        - 관리자도 이 경로에서는 본인 주문만 조회할 수 있습니다.
         - `COMPLETED` 주문만 영수증 조회가 가능합니다.
       parameters:
         - name: orderId
@@ -1648,6 +1686,9 @@ paths:
       responses:
         "200":
           description: 영수증 조회 성공
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
           content:
             application/json:
               schema:

@@ -20,5 +20,6 @@ class AuthenticationRule(
         AUTHENTICATED,
         MEMBER_ONLY,
         ADMIN_ONLY,
+        WEB_ADMIN_ONLY,
     }
 }
