@@ -63,6 +63,10 @@ spring:
               uri: ${PAYMENT_API_URL}
               predicates:
                 - Path=/api/v3/wallet/**
+              metadata:
+                # 어드민 일괄 충전/차감은 회원별 순차 처리라 인원이 많으면 기본 5s를 넘긴다.
+                # 5s에 끊기면 백엔드는 끝까지 커밋하는데 화면엔 504가 떠서 재시도 시 중복 지급된다.
+                response-timeout: 60000
             - id: inquiry-api
               uri: ${INQUIRY_API_URL}
               predicates:
