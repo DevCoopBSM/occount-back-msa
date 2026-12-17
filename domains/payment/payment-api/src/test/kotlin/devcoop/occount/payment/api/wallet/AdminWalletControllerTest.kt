@@ -1,6 +1,9 @@
 package devcoop.occount.payment.api.wallet
 
 import devcoop.occount.payment.api.support.ApiAdviceHandler
+import devcoop.occount.payment.application.exception.AdminWalletKeyConflictException
+import devcoop.occount.payment.application.output.AdminWalletBatch
+import devcoop.occount.payment.application.output.AdminWalletBatchRepository
 import devcoop.occount.payment.application.output.ChargeLogRepository
 import devcoop.occount.payment.application.output.WalletRepository
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogQueryService
@@ -54,13 +57,20 @@ class AdminWalletControllerTest {
     ): AdminWalletController {
         val chargeLogRepository = FakeChargeLogRepository(logs)
         val walletRepository = InMemoryWalletRepository(wallets)
+        val hashes = mutableMapOf<Pair<Long, java.util.UUID>, ByteArray>()
+        val successes = mutableSetOf<Triple<Long, java.util.UUID, Long>>()
+        val batches = AdminWalletBatchRepository { admin, key, hash ->
+            if (!hashes.getOrPut(admin to key) { hash }.contentEquals(hash)) throw AdminWalletKeyConflictException()
+            AdminWalletBatch { user -> successes.add(Triple(admin, key, user)) }
+        }
         val useCase = AdminChargeWalletUseCase(
             WalletChargeProcessor(walletRepository, chargeLogRepository),
+            batches,
         )
         return AdminWalletController(
             useCase,
             AdminChargeLogQueryService(chargeLogRepository),
-            AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, chargeLogRepository)),
+            AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, chargeLogRepository), batches),
             AdminWalletQueryService(walletRepository),
         )
     }
@@ -163,6 +173,33 @@ class AdminWalletControllerTest {
             .andExpect(jsonPath("$.wallets[1].user_id").value(1))
             .andExpect(jsonPath("$.wallets[2].user_id").value(2))
             .andExpect(jsonPath("$.wallets[3].user_id").value(3))
+    }
+
+    @Test
+    fun `both endpoints validate operation_key and enforce the raw 100 user limit`() {
+        val mvc = mockMvc(controller(wallets = listOf(Wallet(1L, 100))))
+        for (action in listOf("charge", "deduct")) {
+            fun submit(count: Int, key: String) = mvc.perform(
+                post("/wallet/admin/$action").contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"user_ids":${List(count) { 1 }},"amount":50,"reason":"test","operation_key":"$key"}"""),
+            )
+            val key = java.util.UUID.randomUUID().toString()
+            submit(1, "").andExpect(status().isBadRequest)
+            submit(1, "1-1-1-1-1").andExpect(status().isBadRequest)
+            submit(101, key).andExpect(status().isBadRequest)
+            submit(100, key).andExpect(status().isOk).andExpect(jsonPath("$.results.length()").value(1))
+            submit(1, key).andExpect(status().isOk).andExpect(jsonPath("$.failed_count").value(0))
+        }
+    }
+
+    @Test
+    fun `operation_key binds the endpoint before executing any user`() {
+        val mvc = mockMvc(controller(wallets = listOf(Wallet(1L, 100))))
+        val body = """{"user_ids":[1],"amount":50,"reason":"test","operation_key":"${java.util.UUID.randomUUID()}"}"""
+        mvc.perform(post("/wallet/admin/charge").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk).andExpect(jsonPath("$.charged_count").value(1))
+        mvc.perform(post("/wallet/admin/deduct").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isConflict)
     }
 
     @Test

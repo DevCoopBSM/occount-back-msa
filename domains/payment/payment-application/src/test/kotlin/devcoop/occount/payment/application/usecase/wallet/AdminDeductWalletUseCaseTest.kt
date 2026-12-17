@@ -1,5 +1,6 @@
 package devcoop.occount.payment.application.usecase.wallet
 
+import devcoop.occount.payment.application.output.AdminWalletBatchRepository
 import devcoop.occount.payment.application.support.FakeChargeLogRepository
 import devcoop.occount.payment.application.support.FakeWalletRepository
 import devcoop.occount.payment.application.output.WalletRepository
@@ -18,11 +19,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AdminDeductWalletUseCaseTest {
+    private val legacy = AdminWalletBatchRepository { _, _, _ -> error("Unkeyed requests must not bind a batch") }
+
     private fun useCaseWith(
         walletRepository: FakeWalletRepository,
         chargeLogRepository: FakeChargeLogRepository,
     ): AdminDeductWalletUseCase =
-        AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, chargeLogRepository))
+        AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, chargeLogRepository), legacy)
 
     @Test
     @DisplayName("여러 사용자에게서 차감하면 각 지갑 잔액이 줄고 모두 성공으로 보고된다")
@@ -136,7 +139,7 @@ class AdminDeductWalletUseCaseTest {
             override fun findAll(pageable: Pageable): Page<Wallet> = delegate.findAll(pageable)
             override fun save(wallet: Wallet): Wallet = delegate.save(wallet)
         }
-        val useCase = AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, FakeChargeLogRepository()))
+        val useCase = AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, FakeChargeLogRepository()), legacy)
 
         val result = useCase.deduct(
             AdminDeductCommand(adminId = 1L, userIds = listOf(1L, 2L, 3L), amount = 100, reason = "회수"),

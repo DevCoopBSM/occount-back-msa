@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.Positive
 import jakarta.validation.constraints.Size
+import jakarta.validation.constraints.Pattern
 
 data class AdminDeductWalletRequest(
     @field:NotEmpty
@@ -16,4 +17,6 @@ data class AdminDeductWalletRequest(
     @field:NotBlank
     @field:Size(max = 255)
     val reason: String = "",
+    @field:Pattern(regexp = "(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    val operationKey: String? = null,
 )
