@@ -1789,6 +1789,9 @@ paths:
         사용자별 독립 트랜잭션으로 처리되어 일부가 실패해도 나머지는 충전되며, 결과가 리포트로 반환됩니다.
         충전한 관리자의 id는 인증 헤더에서 추출되어 충전 로그에 기록됩니다.
         충전 대상 검색은 GET /api/v3/users (keyword) 를 사용합니다.
+        신규 클라이언트는 작업마다 UUID operation_key 를 생성하고, 응답 유실 또는 부분 실패 시
+        같은 관리자로 키와 전체 요청을 유지해 재전송합니다. 성공 건은 원래 성공으로 보고하며 실패 건만 다시 처리합니다.
+        키를 생략하면 기존 방식으로 매번 실행됩니다.
       security:
         - BearerAuth: []
       requestBody:
@@ -1798,6 +1801,7 @@ paths:
             schema:
               $ref: '#/components/schemas/AdminChargeWalletRequest'
             example:
+              operation_key: "7a53634e-67d6-45da-83d6-9b646cadcbee"
               user_ids: [1, 2, 99]
               amount: 1000
               reason: "5월 우수회원 보상"
@@ -1824,7 +1828,9 @@ paths:
                     status: "FAILED"
                     message: "WALLET_NOT_FOUND"
         "400":
-          description: 요청 검증 실패 (user_ids 비어있음 / amount 0 이하 / reason 공백)
+          description: 요청 검증 실패 (UUID 형식 오류, user_ids 1~100건 위반, 금액 또는 사유 오류)
+        "409":
+          description: 같은 관리자가 다른 작업 종류, 대상 집합, 금액 또는 사유로 키를 재사용함. 이번 요청은 실행되지 않음.
         "401":
           description: 인증 실패
         "403":
@@ -1840,6 +1846,9 @@ paths:
         사용자별 독립 트랜잭션으로 처리되어 일부가 실패해도 나머지는 차감되며, 결과가 리포트로 반환됩니다.
         잔액이 차감 금액보다 적은 회원은 차감하지 않고 INSUFFICIENT_POINTS 로 실패 처리합니다.
         차감 이력은 충전 내역(GET /api/v3/wallet/admin/charges)에 charge_reason ADMIN, 음수 change_amount 로 기록됩니다.
+        신규 클라이언트는 작업마다 UUID operation_key 를 생성하고, 응답 유실 또는 부분 실패 시
+        같은 관리자로 키와 전체 요청을 유지해 재전송합니다. 성공 건은 원래 성공으로 보고하며 실패 건만 다시 처리합니다.
+        키를 생략하면 기존 방식으로 매번 실행됩니다.
       security:
         - BearerAuth: []
       requestBody:
@@ -1849,6 +1858,7 @@ paths:
             schema:
               $ref: '#/components/schemas/AdminDeductWalletRequest'
             example:
+              operation_key: "ac2391e9-bdc2-4efd-848e-9c00f4894e4b"
               user_ids: [1, 2]
               amount: 1000
               reason: "오충전 회수"
@@ -1872,7 +1882,9 @@ paths:
                     status: "FAILED"
                     message: "INSUFFICIENT_POINTS"
         "400":
-          description: 요청 검증 실패 (user_ids 비어있음 / amount 0 이하 / reason 공백)
+          description: 요청 검증 실패 (UUID 형식 오류, user_ids 1~100건 위반, 금액 또는 사유 오류)
+        "409":
+          description: 같은 관리자가 다른 작업 종류, 대상 집합, 금액 또는 사유로 키를 재사용함. 이번 요청은 실행되지 않음.
         "401":
           description: 인증 실패
         "403":
@@ -3559,9 +3571,14 @@ components:
       type: object
       required: [user_ids, amount, reason]
       properties:
+        operation_key:
+          type: string
+          format: uuid
+          description: 관리자별 일괄 작업 UUID. 충전·차감 공통이며 대상 순서와 중복은 무시하고 사유는 정확히 비교합니다.
         user_ids:
           type: array
           minItems: 1
+          maxItems: 100
           items:
             type: integer
             format: int64
@@ -3569,6 +3586,7 @@ components:
         amount:
           type: integer
           minimum: 1
+          maximum: 10000000
           description: 충전 금액 (양수)
         reason:
           type: string
@@ -3611,6 +3629,10 @@ components:
       type: object
       required: [user_ids, amount, reason]
       properties:
+        operation_key:
+          type: string
+          format: uuid
+          description: 관리자별 일괄 작업 UUID. 충전·차감 공통이며 대상 순서와 중복은 무시하고 사유는 정확히 비교합니다.
         user_ids:
           type: array
           minItems: 1

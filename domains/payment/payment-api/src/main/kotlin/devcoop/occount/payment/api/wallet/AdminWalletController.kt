@@ -15,6 +15,7 @@ import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminCharg
 import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductCommand
 import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductWalletUseCase
 import jakarta.validation.Valid
+import java.util.UUID
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
@@ -56,6 +57,7 @@ class AdminWalletController(
                 userIds = request.userIds,
                 amount = request.amount,
                 reason = request.reason,
+                operationKey = request.operationKey?.let(UUID::fromString),
             ),
         )
         return AdminChargeWalletResponse.from(result)
@@ -72,6 +74,7 @@ class AdminWalletController(
                 userIds = request.userIds,
                 amount = request.amount,
                 reason = request.reason,
+                operationKey = request.operationKey?.let(UUID::fromString),
             ),
         )
         return AdminDeductWalletResponse.from(result)
