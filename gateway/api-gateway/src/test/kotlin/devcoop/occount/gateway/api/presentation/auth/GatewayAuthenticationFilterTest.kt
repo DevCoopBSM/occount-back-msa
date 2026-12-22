@@ -34,6 +34,7 @@ class GatewayAuthenticationFilterTest {
         tokenAuthenticator,
         authenticatedRequestMutator,
         authenticationFailureWriter,
+        "",
     )
 
     @Test

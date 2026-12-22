@@ -1,33 +1,45 @@
 package devcoop.occount.payment.api.wallet
 
+import devcoop.occount.core.common.auth.AdminGrantScope
+import devcoop.occount.core.common.auth.AdminGrantVerifier
+import devcoop.occount.core.common.auth.AuthHeaders
 import devcoop.occount.core.common.auth.AuthPrincipal
 import devcoop.occount.core.common.auth.AuthUser
 import devcoop.occount.payment.api.dto.request.AdminChargeWalletRequest
 import devcoop.occount.payment.api.dto.request.AdminDeductWalletRequest
 import devcoop.occount.payment.api.dto.response.AdminChargeWalletResponse
 import devcoop.occount.payment.api.dto.response.AdminDeductWalletResponse
+import devcoop.occount.payment.api.dto.response.AdminWalletBatchListResponse
+import devcoop.occount.payment.api.dto.response.AdminWalletBatchResponse
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogListResponse
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogQueryService
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeCommand
 import devcoop.occount.payment.application.query.wallet.AdminWalletListResponse
 import devcoop.occount.payment.application.query.wallet.AdminWalletQueryService
+import devcoop.occount.payment.application.usecase.wallet.AdminWalletBatchHistoryService
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeWalletUseCase
 import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductCommand
 import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductWalletUseCase
+import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
+import java.util.UUID
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import org.springframework.data.web.PageableDefault
+import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.server.ResponseStatusException
 
 /**
  * 관리자 전용 지갑(포인트) 운영 API.
- * 인가는 게이트웨이의 wallet admin 하위 경로 규칙(ADMIN_ONLY)에서만 강제하며 다운스트림 재검증은 하지 않는다.
+ * 역할은 게이트웨이에서 검사하며, 일괄 작업 조회/재시도는 게이트웨이 서명도 검증한다.
  */
 @RestController
 @RequestMapping("/wallet")
@@ -36,7 +48,11 @@ class AdminWalletController(
     private val adminChargeLogQueryService: AdminChargeLogQueryService,
     private val adminDeductWalletUseCase: AdminDeductWalletUseCase,
     private val adminWalletQueryService: AdminWalletQueryService,
+    private val adminWalletBatchHistoryService: AdminWalletBatchHistoryService,
+    @Value("\${ADMIN_GRANT_PUBLIC_KEY:}") adminGrantPublicKey: String,
 ) {
+    private val grantVerifier = AdminGrantVerifier.fromBase64(adminGrantPublicKey)
+
     companion object {
         private const val MAX_PAGE_SIZE = 100
         private val ALLOWED_SORT_FIELDS = setOf("chargeId", "chargeDate")
@@ -56,6 +72,7 @@ class AdminWalletController(
                 userIds = request.userIds,
                 amount = request.amount,
                 reason = request.reason,
+                operationKey = request.operationKey?.let(UUID::fromString),
             ),
         )
         return AdminChargeWalletResponse.from(result)
@@ -72,9 +89,46 @@ class AdminWalletController(
                 userIds = request.userIds,
                 amount = request.amount,
                 reason = request.reason,
+                operationKey = request.operationKey?.let(UUID::fromString),
             ),
         )
         return AdminDeductWalletResponse.from(result)
+    }
+
+    @GetMapping("/admin/batches")
+    fun findBatches(
+        @AuthUser principal: AuthPrincipal,
+        @PageableDefault(size = 20) pageable: Pageable,
+        request: HttpServletRequest,
+    ): AdminWalletBatchListResponse {
+        requireBatchGrant(request, AdminGrantScope.WALLET_BATCH_LIST, principal)
+        val size = pageable.pageSize.coerceAtMost(MAX_PAGE_SIZE)
+        val page = adminWalletBatchHistoryService.list(principal.userId, pageable.pageNumber.toLong() * size, size)
+        return AdminWalletBatchListResponse(page.batches.map(AdminWalletBatchResponse::from), page.totalCount)
+    }
+
+    @PostMapping("/admin/batches/{operationKey}/retry")
+    fun retryBatch(
+        @AuthUser principal: AuthPrincipal,
+        @PathVariable operationKey: UUID,
+        request: HttpServletRequest,
+    ): AdminWalletBatchResponse {
+        requireBatchGrant(request, AdminGrantScope.WALLET_BATCH_RETRY, principal, operationKey.toString())
+        val batch = adminWalletBatchHistoryService.retry(principal.userId, operationKey)
+            ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
+        return AdminWalletBatchResponse.from(batch)
+    }
+
+    private fun requireBatchGrant(
+        request: HttpServletRequest,
+        scope: AdminGrantScope,
+        principal: AuthPrincipal,
+        target: String = "",
+    ) {
+        val proof = request.getHeaders(AuthHeaders.ADMIN_GRANT).asSequence().singleOrNull()
+        if (!grantVerifier.valid(proof, request.method, scope, principal.userId, target)) {
+            throw ResponseStatusException(HttpStatus.FORBIDDEN)
+        }
     }
 
     @GetMapping("/admin/points")

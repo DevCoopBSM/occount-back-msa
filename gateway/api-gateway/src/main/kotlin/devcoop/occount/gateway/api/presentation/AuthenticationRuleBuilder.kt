@@ -27,4 +27,8 @@ class AuthenticationRuleBuilder(
     fun adminOnly() {
         sink(AuthenticationRule(method, pathPattern, access = AuthenticationRule.Access.ADMIN_ONLY))
     }
+
+    fun webAdminOnly() {
+        sink(AuthenticationRule(method, pathPattern, access = AuthenticationRule.Access.WEB_ADMIN_ONLY))
+    }
 }

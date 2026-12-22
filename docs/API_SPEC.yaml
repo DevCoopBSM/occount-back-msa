@@ -1624,6 +1624,44 @@ paths:
         "409":
           description: 취소 불가 상태의 주문
 
+  /api/v3/orders/admin/{orderId}/receipt:
+    get:
+      tags: [Order]
+      operationId: getAdminOrderReceipt
+      summary: 관리자 주문 영수증 조회
+      description: |
+        웹 로그인 토큰(`ACCESS_TOKEN`)이면서 `ROLE_ADMIN`인 경우에만 허용합니다.
+        다른 회원 및 비회원 주문을 포함하여 `COMPLETED` 주문의 영수증을 조회합니다.
+        키오스크 토큰, 주문 토큰, 사용자 ID 또는 권한 헤더만으로는 조회할 수 없습니다.
+        게이트웨이가 주문 서비스에 내부 인증을 전달하며, 클라이언트는 별도 헤더를 설정하지 않습니다.
+        주문 ID를 사용하며 결제 로그 ID로 조회하지 않습니다. 응답을 저장하지 마세요.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+          example: 1001
+      responses:
+        "200":
+          description: 관리자 영수증 조회 성공
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptResponse'
+        "401":
+          description: 토큰이 없거나 유효하지 않음
+        "403":
+          description: 웹 관리자 토큰이 아니거나 게이트웨이의 관리자 인증을 확인할 수 없음
+        "404":
+          description: 주문을 찾을 수 없음
+        "409":
+          description: 완료되지 않았거나 상품 스냅샷 또는 결제 정보가 없어 영수증을 조회할 수 없음
+
   /api/v3/orders/{orderId}/receipt:
     get:
       tags: [Order]
@@ -1633,6 +1671,7 @@ paths:
         완료된 주문의 영수증 정보를 조회합니다. (AUTHENTICATED)
 
         - 로그인 사용자와 주문의 `user_id`가 같아야 조회할 수 있습니다. 비회원 주문은 조회할 수 없습니다.
+        - 관리자도 이 경로에서는 본인 주문만 조회할 수 있습니다.
         - `COMPLETED` 주문만 영수증 조회가 가능합니다.
       parameters:
         - name: orderId
@@ -1648,6 +1687,9 @@ paths:
       responses:
         "200":
           description: 영수증 조회 성공
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
           content:
             application/json:
               schema:
@@ -1789,6 +1831,9 @@ paths:
         사용자별 독립 트랜잭션으로 처리되어 일부가 실패해도 나머지는 충전되며, 결과가 리포트로 반환됩니다.
         충전한 관리자의 id는 인증 헤더에서 추출되어 충전 로그에 기록됩니다.
         충전 대상 검색은 GET /api/v3/users (keyword) 를 사용합니다.
+        신규 클라이언트는 작업마다 UUID operation_key 를 생성하고, 응답 유실 또는 부분 실패 시
+        같은 관리자로 키와 전체 요청을 유지해 재전송합니다. 성공 건은 원래 성공으로 보고하며 실패 건만 다시 처리합니다.
+        키를 생략하면 기존 방식으로 매번 실행됩니다.
       security:
         - BearerAuth: []
       requestBody:
@@ -1798,6 +1843,7 @@ paths:
             schema:
               $ref: '#/components/schemas/AdminChargeWalletRequest'
             example:
+              operation_key: "7a53634e-67d6-45da-83d6-9b646cadcbee"
               user_ids: [1, 2, 99]
               amount: 1000
               reason: "5월 우수회원 보상"
@@ -1824,11 +1870,22 @@ paths:
                     status: "FAILED"
                     message: "WALLET_NOT_FOUND"
         "400":
-          description: 요청 검증 실패 (user_ids 비어있음 / amount 0 이하 / reason 공백)
+          description: 요청 검증 실패 (UUID 형식 오류, user_ids 1~100건 위반, 금액 또는 사유 오류)
+        "409":
+          description: 같은 관리자가 다른 작업 종류, 대상 집합, 금액 또는 사유로 키를 재사용함. 이번 요청은 실행되지 않음.
         "401":
           description: 인증 실패
         "403":
           description: 관리자 권한 없음
+        "503":
+          description: 게이트웨이의 일괄 작업 동시 처리 한도 초과. 이번 요청은 결제 서비스로 전달되지 않음.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: string, enum: [WALLET_BATCH_BUSY] }
 
   /api/v3/wallet/admin/deduct:
     post:
@@ -1840,6 +1897,9 @@ paths:
         사용자별 독립 트랜잭션으로 처리되어 일부가 실패해도 나머지는 차감되며, 결과가 리포트로 반환됩니다.
         잔액이 차감 금액보다 적은 회원은 차감하지 않고 INSUFFICIENT_POINTS 로 실패 처리합니다.
         차감 이력은 충전 내역(GET /api/v3/wallet/admin/charges)에 charge_reason ADMIN, 음수 change_amount 로 기록됩니다.
+        신규 클라이언트는 작업마다 UUID operation_key 를 생성하고, 응답 유실 또는 부분 실패 시
+        같은 관리자로 키와 전체 요청을 유지해 재전송합니다. 성공 건은 원래 성공으로 보고하며 실패 건만 다시 처리합니다.
+        키를 생략하면 기존 방식으로 매번 실행됩니다.
       security:
         - BearerAuth: []
       requestBody:
@@ -1849,6 +1909,7 @@ paths:
             schema:
               $ref: '#/components/schemas/AdminDeductWalletRequest'
             example:
+              operation_key: "ac2391e9-bdc2-4efd-848e-9c00f4894e4b"
               user_ids: [1, 2]
               amount: 1000
               reason: "오충전 회수"
@@ -1872,11 +1933,87 @@ paths:
                     status: "FAILED"
                     message: "INSUFFICIENT_POINTS"
         "400":
-          description: 요청 검증 실패 (user_ids 비어있음 / amount 0 이하 / reason 공백)
+          description: 요청 검증 실패 (UUID 형식 오류, user_ids 1~100건 위반, 금액 또는 사유 오류)
+        "409":
+          description: 같은 관리자가 다른 작업 종류, 대상 집합, 금액 또는 사유로 키를 재사용함. 이번 요청은 실행되지 않음.
         "401":
           description: 인증 실패
         "403":
           description: 관리자 권한 없음
+        "503":
+          $ref: '#/paths/~1api~1v3~1wallet~1admin~1charge/post/responses/503'
+
+  /api/v3/wallet/admin/batches:
+    get:
+      tags: [Wallet]
+      operationId: adminListWalletBatches
+      summary: 현재 관리자의 일괄 충전·차감 작업 조회
+      description: >-
+        새로 바인딩된 작업 키가 있는 요청만 생성 시각 내림차순으로 조회합니다. (ADMIN_ONLY)
+        게이트웨이가 결제 서비스에 내부 인증을 전달하며, 클라이언트는 별도 헤더를 설정하지 않습니다.
+        배포 이전에 바인딩된 요청과 작업 키 없는 요청은 표시되지 않습니다. 게이트웨이 응답 제한은 5초입니다.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: 현재 관리자의 일괄 작업 페이지
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [batches, total_count]
+                properties:
+                  batches:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminWalletBatchResponse'
+                  total_count: { type: integer, format: int64 }
+        "401":
+          description: 인증 실패
+        "403":
+          description: 관리자 권한이 없거나 게이트웨이의 관리자 인증을 확인할 수 없음
+
+  /api/v3/wallet/admin/batches/{operationKey}/retry:
+    post:
+      tags: [Wallet]
+      operationId: adminRetryWalletBatch
+      summary: 현재 관리자의 일괄 충전·차감 작업 재시도
+      description: >-
+        요청 본문 없이 원래 UUID와 전체 저장 요청으로 재시도합니다. (ADMIN_ONLY)
+        게이트웨이가 결제 서비스에 내부 인증을 전달하며, 클라이언트는 별도 헤더를 설정하지 않습니다.
+        이미 커밋된 회원은 변경하지 않으며, 목록 이후 다른 요청에서 커밋된 경우도 동일합니다.
+        게이트웨이 응답 제한은 60초입니다.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: operationKey
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 재시도 후 조회한 작업 상태. 일부 또는 전원이 미커밋일 수 있습니다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminWalletBatchResponse'
+        "400":
+          description: 잘못된 작업 UUID
+        "401":
+          description: 인증 실패
+        "403":
+          description: 관리자 권한이 없거나 게이트웨이의 관리자 인증을 확인할 수 없음
+        "404":
+          description: 현재 관리자에게 조회 가능한 작업이 없음
+        "503":
+          $ref: '#/paths/~1api~1v3~1wallet~1admin~1charge/post/responses/503'
 
   /api/v3/wallet/admin/points:
     get:
@@ -3555,13 +3692,41 @@ components:
           type: integer
           description: 현재 포인트 잔액
 
+    AdminWalletBatchResponse:
+      type: object
+      required: [operation_key, action, amount, reason, created_at, completed, recipient_ids, successful_user_ids]
+      properties:
+        operation_key: { type: string, format: uuid }
+        action: { type: string, enum: [CHARGE, DEDUCT] }
+        amount: { type: integer }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+        completed:
+          type: boolean
+          description: >-
+            최초 처리 또는 복구 재시도가 전체 대상에 대해 결과를 반환할 단계까지 끝났음을 뜻합니다.
+            전체 성공과는 별개입니다. 성공 목록에 없는 대상은 완료 시 실패 또는 미확인, 미완료 시 미확인입니다.
+        recipient_ids:
+          type: array
+          items: { type: integer, format: int64 }
+          description: 처음 요청에서 등장한 순서대로 중복을 제거한 대상 ID
+        successful_user_ids:
+          type: array
+          items: { type: integer, format: int64 }
+          description: 지갑 변경 및 이력과 함께 성공 표식이 커밋된 대상 ID
+
     AdminChargeWalletRequest:
       type: object
       required: [user_ids, amount, reason]
       properties:
+        operation_key:
+          type: string
+          format: uuid
+          description: 관리자별 일괄 작업 UUID. 충전·차감 공통이며 대상 순서와 중복은 무시하고 사유는 정확히 비교합니다.
         user_ids:
           type: array
           minItems: 1
+          maxItems: 100
           items:
             type: integer
             format: int64
@@ -3569,6 +3734,7 @@ components:
         amount:
           type: integer
           minimum: 1
+          maximum: 10000000
           description: 충전 금액 (양수)
         reason:
           type: string
@@ -3611,6 +3777,10 @@ components:
       type: object
       required: [user_ids, amount, reason]
       properties:
+        operation_key:
+          type: string
+          format: uuid
+          description: 관리자별 일괄 작업 UUID. 충전·차감 공통이며 대상 순서와 중복은 무시하고 사유는 정확히 비교합니다.
         user_ids:
           type: array
           minItems: 1

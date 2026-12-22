@@ -1,5 +1,7 @@
 package devcoop.occount.order.api.order
 
+import devcoop.occount.core.common.auth.AdminGrantScope
+import devcoop.occount.core.common.auth.AdminGrantSigner
 import devcoop.occount.core.common.auth.AuthHeaders
 import devcoop.occount.order.api.sse.DefaultOrderSseEmitterSupport
 import devcoop.occount.order.api.sse.OrderSseRegistry
@@ -47,6 +49,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.request
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.security.MessageDigest
+import java.security.KeyPairGenerator
 import java.util.Base64
 
 @DisplayName("OrderController 웹 테스트")
@@ -213,6 +216,21 @@ class OrderControllerTest {
             .andExpect(jsonPath("$.payment.cardAmount").value(4000))
             .andExpect(jsonPath("$.payment.approvalNumber").value("ap-1"))
             .andExpect(jsonPath("$.payment.transactionId").value("tx-1"))
+    }
+
+    @Test
+    fun `public receipt never accepts admin privilege in place of ownership`() {
+        val order = receiptOrderFixture()
+        val mockMvc = buildMockMvc(initialOrders = listOf(order, order.copy(orderId = 2, userId = null)))
+        val signer = AdminGrantSigner(KeyPairGenerator.getInstance("Ed25519").generateKeyPair().private)
+        for (id in 1L..2L) {
+            mockMvc.perform(
+                get("/orders/$id/receipt")
+                    .header(AuthHeaders.AUTHENTICATED_USER_ID, "999")
+                    .header(AuthHeaders.ADMIN_GRANT, requireNotNull(signer.issue(AdminGrantScope.ORDER_RECEIPT, 999, id.toString())))
+                    .header("X-Authenticated-User-Role", "ROLE_ADMIN"),
+            ).andExpect(status().isForbidden)
+        }
     }
 
     @Test

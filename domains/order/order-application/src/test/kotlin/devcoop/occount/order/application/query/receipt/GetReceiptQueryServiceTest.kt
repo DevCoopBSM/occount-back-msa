@@ -22,6 +22,22 @@ import java.time.Instant
 
 class GetReceiptQueryServiceTest {
     @Test
+    fun `admin receipt shares payment and snapshot rules for member and guest orders`() {
+        val member = orderFixture(pointsUsed = 1000, cardAmount = 3000)
+        val service = getReceiptQueryService(FakeOrderRepository(member))
+        val expected = service.getReceipt(ORDER_ID, USER_ID)
+        assertEquals(expected, service.getAdminReceipt(ORDER_ID))
+        val guest = getReceiptQueryService(FakeOrderRepository(member.copy(userId = null)))
+        assertEquals(expected, guest.getAdminReceipt(ORDER_ID))
+
+        for (order in listOf(member.copy(lines = emptyList()), orderFixture(cardAmount = 0))) {
+            assertThrows(OrderReceiptNotAvailableException::class.java) {
+                getReceiptQueryService(FakeOrderRepository(order)).getAdminReceipt(ORDER_ID)
+            }
+        }
+    }
+
+    @Test
     fun `completed member order returns receipt`() {
         val service = getReceiptQueryService(FakeOrderRepository(orderFixture()))
 

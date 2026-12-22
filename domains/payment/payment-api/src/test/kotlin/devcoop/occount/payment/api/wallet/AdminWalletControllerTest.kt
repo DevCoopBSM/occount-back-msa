@@ -1,21 +1,27 @@
 package devcoop.occount.payment.api.wallet
 
+import devcoop.occount.core.common.auth.AdminGrantScope
+import devcoop.occount.core.common.auth.AdminGrantSigner
+import devcoop.occount.core.common.auth.AuthHeaders
 import devcoop.occount.payment.api.support.ApiAdviceHandler
+import devcoop.occount.payment.application.exception.AdminWalletKeyConflictException
+import devcoop.occount.payment.application.output.AdminWalletBatch
+import devcoop.occount.payment.application.output.AdminWalletBatchRepository
+import devcoop.occount.payment.application.output.AdminWalletBatchHistoryRepository
+import devcoop.occount.payment.application.output.AdminWalletBatchPage
+import devcoop.occount.payment.application.output.AdminWalletBatchSnapshot
 import devcoop.occount.payment.application.output.ChargeLogRepository
 import devcoop.occount.payment.application.output.WalletRepository
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogQueryService
 import devcoop.occount.payment.application.query.wallet.AdminWalletQueryService
+import devcoop.occount.payment.application.usecase.wallet.AdminWalletBatchHistoryService
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeWalletUseCase
 import devcoop.occount.payment.application.usecase.wallet.admincharge.WalletChargeProcessor
 import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductWalletUseCase
 import devcoop.occount.payment.application.usecase.wallet.admindeduct.WalletDeductProcessor
 import devcoop.occount.core.common.auth.AuthPrincipal
-import org.springframework.core.MethodParameter
+import devcoop.occount.web.auth.AuthPrincipalArgumentResolver
 import org.springframework.http.MediaType
-import org.springframework.web.bind.support.WebDataBinderFactory
-import org.springframework.web.context.request.NativeWebRequest
-import org.springframework.web.method.support.HandlerMethodArgumentResolver
-import org.springframework.web.method.support.ModelAndViewContainer
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import devcoop.occount.payment.domain.wallet.ChargeLog
 import devcoop.occount.payment.domain.wallet.ChargeReason
@@ -32,18 +38,29 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import java.security.KeyPairGenerator
+import java.util.Base64
 import java.time.LocalDateTime
+import java.time.Instant
+import java.util.UUID
 import tools.jackson.databind.PropertyNamingStrategies
 import tools.jackson.module.kotlin.jacksonMapperBuilder
 
 class AdminWalletControllerTest {
-    private fun mockMvc(controller: AdminWalletController): MockMvc {
+    private val grantKeys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+    private val signer = AdminGrantSigner(grantKeys.private)
+
+    private fun mockMvc(controller: AdminWalletController, admin: AuthPrincipal = ADMIN): MockMvc {
         val objectMapper = jacksonMapperBuilder()
             .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
             .build()
-        return MockMvcBuilders.standaloneSetup(controller)
+        val builder = MockMvcBuilders.standaloneSetup(controller)
+        builder.defaultRequest<org.springframework.test.web.servlet.setup.StandaloneMockMvcBuilder>(
+            get("/").header(AuthHeaders.AUTHENTICATED_USER_ID, admin.userId.toString()),
+        )
+        return builder
             .setControllerAdvice(ApiAdviceHandler())
-            .setCustomArgumentResolvers(PageableHandlerMethodArgumentResolver(), FixedAdminResolver())
+            .setCustomArgumentResolvers(PageableHandlerMethodArgumentResolver(), AuthPrincipalArgumentResolver())
             .setMessageConverters(JacksonJsonHttpMessageConverter(objectMapper))
             .build()
     }
@@ -51,17 +68,53 @@ class AdminWalletControllerTest {
     private fun controller(
         logs: List<ChargeLog> = emptyList(),
         wallets: List<Wallet> = emptyList(),
+        publicKey: String = Base64.getEncoder().encodeToString(grantKeys.public.encoded),
+        allowHistoryCalls: Boolean = true,
     ): AdminWalletController {
         val chargeLogRepository = FakeChargeLogRepository(logs)
         val walletRepository = InMemoryWalletRepository(wallets)
+        val hashes = mutableMapOf<Pair<Long, UUID>, ByteArray>()
+        val successes = mutableSetOf<Triple<Long, UUID, Long>>()
+        val snapshots = mutableMapOf<Pair<Long, UUID>, AdminWalletBatchSnapshot>()
+        val batches = AdminWalletBatchRepository { admin, key, hash, payload ->
+            val ownerKey = admin to key
+            if (!hashes.getOrPut(ownerKey) { hash }.contentEquals(hash)) throw AdminWalletKeyConflictException()
+            snapshots.putIfAbsent(ownerKey, AdminWalletBatchSnapshot(key, payload, Instant.EPOCH, false, emptyList()))
+            AdminWalletBatch(onComplete = { snapshots[ownerKey] = snapshots.getValue(ownerKey).copy(completed = true) }) { user ->
+                // This MVC fixture has no transaction manager; record only claims that can commit.
+                if (walletRepository.findByUserId(user) == null) {
+                    throw devcoop.occount.payment.application.exception.WalletNotFoundException()
+                }
+                successes.add(Triple(admin, key, user))
+            }
+        }
+        val history = object : AdminWalletBatchHistoryRepository {
+            override fun list(adminId: Long, offset: Long, size: Int): AdminWalletBatchPage {
+                check(allowHistoryCalls) { "denied list must not query history" }
+                val keys = snapshots.keys.filter { it.first == adminId }
+                val page = keys.drop(offset.toInt()).take(size).mapNotNull { find(it.first, it.second) }
+                return AdminWalletBatchPage(page, keys.size.toLong())
+            }
+
+            override fun find(adminId: Long, key: UUID): AdminWalletBatchSnapshot? {
+                check(allowHistoryCalls) { "denied retry must not query history" }
+                return snapshots[adminId to key]?.copy(
+                    successfulUserIds = successes.filter { it.first == adminId && it.second == key }.map { it.third },
+                )
+            }
+        }
         val useCase = AdminChargeWalletUseCase(
             WalletChargeProcessor(walletRepository, chargeLogRepository),
+            batches,
         )
+        val deductUseCase = AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, chargeLogRepository), batches)
         return AdminWalletController(
             useCase,
             AdminChargeLogQueryService(chargeLogRepository),
-            AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, chargeLogRepository)),
+            deductUseCase,
             AdminWalletQueryService(walletRepository),
+            AdminWalletBatchHistoryService(history, useCase, deductUseCase),
+            publicKey,
         )
     }
 
@@ -166,6 +219,33 @@ class AdminWalletControllerTest {
     }
 
     @Test
+    fun `both endpoints validate operation_key and enforce the raw 100 user limit`() {
+        val mvc = mockMvc(controller(wallets = listOf(Wallet(1L, 100))))
+        for (action in listOf("charge", "deduct")) {
+            fun submit(count: Int, key: String) = mvc.perform(
+                post("/wallet/admin/$action").contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"user_ids":${List(count) { 1 }},"amount":50,"reason":"test","operation_key":"$key"}"""),
+            )
+            val key = java.util.UUID.randomUUID().toString()
+            submit(1, "").andExpect(status().isBadRequest)
+            submit(1, "1-1-1-1-1").andExpect(status().isBadRequest)
+            submit(101, key).andExpect(status().isBadRequest)
+            submit(100, key).andExpect(status().isOk).andExpect(jsonPath("$.results.length()").value(1))
+            submit(1, key).andExpect(status().isOk).andExpect(jsonPath("$.failed_count").value(0))
+        }
+    }
+
+    @Test
+    fun `operation_key binds the endpoint before executing any user`() {
+        val mvc = mockMvc(controller(wallets = listOf(Wallet(1L, 100))))
+        val body = """{"user_ids":[1],"amount":50,"reason":"test","operation_key":"${java.util.UUID.randomUUID()}"}"""
+        mvc.perform(post("/wallet/admin/charge").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk).andExpect(jsonPath("$.charged_count").value(1))
+        mvc.perform(post("/wallet/admin/deduct").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isConflict)
+    }
+
+    @Test
     fun `deductWallets returns snake_case report with partial failure`() {
         val wallets = listOf(Wallet(1L, 1000), Wallet(2L, 100))
         val mockMvc = mockMvc(controller(wallets = wallets))
@@ -196,17 +276,66 @@ class AdminWalletControllerTest {
             .andExpect(status().isBadRequest)
     }
 
-    private class FixedAdminResolver : HandlerMethodArgumentResolver {
-        override fun supportsParameter(parameter: MethodParameter): Boolean =
-            parameter.parameterType == AuthPrincipal::class.java
-
-        override fun resolveArgument(
-            parameter: MethodParameter,
-            mavContainer: ModelAndViewContainer?,
-            webRequest: NativeWebRequest,
-            binderFactory: WebDataBinderFactory?,
-        ): Any = ADMIN
+    @Test
+    fun `batch history and retry use authenticated owner and preserve the operation key`() {
+        val controller = controller(wallets = listOf(Wallet(1L, 1000)))
+        val key = UUID.randomUUID().toString()
+        val owner = mockMvc(controller)
+        val other = mockMvc(controller, ADMIN.copy(userId = ADMIN.userId + 1))
+        owner.perform(post("/wallet/admin/charge").contentType(MediaType.APPLICATION_JSON)
+            .content("""{"user_ids":[1,2,1],"amount":50,"reason":" test ","operation_key":"$key"}"""))
+            .andExpect(status().isOk)
+        owner.perform(listRequest().param("page", "0").param("size", "20"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.total_count").value(1))
+            .andExpect(jsonPath("$.batches[0].operation_key").value(key))
+            .andExpect(jsonPath("$.batches[0].recipient_ids.length()").value(2))
+            .andExpect(jsonPath("$.batches[0].successful_user_ids[0]").value(1))
+        val otherId = ADMIN.userId + 1
+        other.perform(listRequest(otherId)).andExpect(jsonPath("$.total_count").value(0))
+        other.perform(retryRequest(key, otherId)).andExpect(status().isNotFound)
+        owner.perform(retryRequest(key))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.operation_key").value(key))
+            .andExpect(jsonPath("$.action").value("CHARGE"))
+            .andExpect(jsonPath("$.reason").value(" test "))
+            .andExpect(jsonPath("$.completed").value(true))
+            .andExpect(jsonPath("$.successful_user_ids.length()").value(1))
     }
+
+    @Test
+    fun `batch endpoints reject identity alone or grants for a different actor scope or UUID`() {
+        val mvc = mockMvc(controller(allowHistoryCalls = false))
+        val key = UUID.randomUUID().toString()
+        mvc.perform(get("/wallet/admin/batches")).andExpect(status().isForbidden)
+        mvc.perform(post("/wallet/admin/batches/$key/retry")).andExpect(status().isForbidden)
+        mvc.perform(listRequest(ADMIN.userId + 1)).andExpect(status().isForbidden)
+        mvc.perform(listRequest().header(AuthHeaders.ADMIN_GRANT, grant(AdminGrantScope.WALLET_BATCH_LIST)))
+            .andExpect(status().isForbidden)
+        val retryPath = "/wallet/admin/batches/$key/retry"
+        mvc.perform(post(retryPath).header(AuthHeaders.ADMIN_GRANT, grant(AdminGrantScope.WALLET_BATCH_LIST)))
+            .andExpect(status().isForbidden)
+        mvc.perform(post(retryPath).header(AuthHeaders.ADMIN_GRANT,
+            grant(AdminGrantScope.WALLET_BATCH_RETRY, target = UUID.randomUUID().toString())))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `missing public key disables only wallet batch listing and retry`() {
+        val mvc = mockMvc(controller(publicKey = "", allowHistoryCalls = false))
+        mvc.perform(listRequest()).andExpect(status().isForbidden)
+        mvc.perform(retryRequest(UUID.randomUUID().toString())).andExpect(status().isForbidden)
+        mvc.perform(get("/wallet/admin/charges")).andExpect(status().isOk)
+    }
+
+    private fun listRequest(userId: Long = ADMIN.userId) = get("/wallet/admin/batches")
+        .header(AuthHeaders.ADMIN_GRANT, grant(AdminGrantScope.WALLET_BATCH_LIST, userId))
+
+    private fun retryRequest(key: String, userId: Long = ADMIN.userId) = post("/wallet/admin/batches/$key/retry")
+        .header(AuthHeaders.ADMIN_GRANT, grant(AdminGrantScope.WALLET_BATCH_RETRY, userId, key))
+
+    private fun grant(scope: AdminGrantScope, userId: Long = ADMIN.userId, target: String = "") =
+        requireNotNull(signer.issue(scope, userId, target))
 
     private class FakeChargeLogRepository(initial: List<ChargeLog>) : ChargeLogRepository {
         private val logs = initial.toList()

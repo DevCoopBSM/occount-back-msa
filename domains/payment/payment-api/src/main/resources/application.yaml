@@ -26,13 +26,6 @@ spring:
   kafka:
     bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS}
 
-jwt:
-  access-expiration-time: ${JWT_ACCESS_EXPIRATION_TIME}
-  kiosk-expiration-time: ${JWT_KIOSK_EXPIRATION_TIME}
-  prefix: ${JWT_PREFIX}
-  header: ${JWT_HEADER}
-  secret-key: ${JWT_SECRET_KEY}
-
 van:
   api:
     terminals:

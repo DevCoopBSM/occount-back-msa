@@ -1,5 +1,6 @@
 package devcoop.occount.payment.application.usecase.wallet
 
+import devcoop.occount.payment.application.output.AdminWalletBatchRepository
 import devcoop.occount.payment.application.support.FakeChargeLogRepository
 import devcoop.occount.payment.application.support.FakeWalletRepository
 import devcoop.occount.payment.application.output.WalletRepository
@@ -18,11 +19,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class AdminChargeWalletUseCaseTest {
+    private val legacy = AdminWalletBatchRepository { _, _, _, _ -> error("Unkeyed requests must not bind a batch") }
+
     private fun useCaseWith(
         walletRepository: FakeWalletRepository,
         chargeLogRepository: FakeChargeLogRepository,
     ): AdminChargeWalletUseCase =
-        AdminChargeWalletUseCase(WalletChargeProcessor(walletRepository, chargeLogRepository))
+        AdminChargeWalletUseCase(WalletChargeProcessor(walletRepository, chargeLogRepository), legacy)
 
     @Test
     @DisplayName("여러 사용자에게 충전하면 각 지갑에 금액이 더해지고 모두 성공으로 보고된다")
@@ -132,7 +135,7 @@ class AdminChargeWalletUseCaseTest {
             override fun findAll(pageable: Pageable): Page<Wallet> = delegate.findAll(pageable)
             override fun save(wallet: Wallet): Wallet = delegate.save(wallet)
         }
-        val useCase = AdminChargeWalletUseCase(WalletChargeProcessor(walletRepository, FakeChargeLogRepository()))
+        val useCase = AdminChargeWalletUseCase(WalletChargeProcessor(walletRepository, FakeChargeLogRepository()), legacy)
 
         val result = useCase.charge(
             AdminChargeCommand(adminId = 1L, userIds = listOf(1L, 2L, 3L), amount = 100, reason = "이벤트"),

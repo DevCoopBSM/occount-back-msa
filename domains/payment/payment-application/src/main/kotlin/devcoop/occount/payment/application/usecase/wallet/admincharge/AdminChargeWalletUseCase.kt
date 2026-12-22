@@ -2,6 +2,10 @@ package devcoop.occount.payment.application.usecase.wallet.admincharge
 
 import devcoop.occount.core.common.exception.BusinessBaseException
 import devcoop.occount.payment.application.exception.WalletNotFoundException
+import devcoop.occount.payment.application.output.AdminWalletBatchAction
+import devcoop.occount.payment.application.output.AdminWalletBatchPayload
+import devcoop.occount.payment.application.output.AdminWalletBatchRepository
+import devcoop.occount.payment.application.usecase.wallet.bindBatch
 import org.slf4j.LoggerFactory
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.stereotype.Service
@@ -16,15 +20,21 @@ import org.springframework.stereotype.Service
 @Service
 class AdminChargeWalletUseCase(
     private val walletChargeProcessor: WalletChargeProcessor,
+    private val batches: AdminWalletBatchRepository,
 ) {
     companion object {
         private val log = LoggerFactory.getLogger(AdminChargeWalletUseCase::class.java)
     }
 
     fun charge(command: AdminChargeCommand): AdminChargeResult {
-        val results = command.userIds.distinct().map { userId ->
+        val recipients = command.userIds.distinct()
+        val batch = batches.bindBatch(
+            command.adminId, command.operationKey,
+            AdminWalletBatchPayload(AdminWalletBatchAction.CHARGE, command.userIds, command.amount, command.reason),
+        )
+        val results = recipients.map { userId ->
             try {
-                walletChargeProcessor.charge(userId, command.amount, command.reason, command.adminId)
+                walletChargeProcessor.charge(userId, command.amount, command.reason, command.adminId, batch)
                 AdminChargeItemResult.charged(userId)
             } catch (e: WalletNotFoundException) {
                 AdminChargeItemResult.failed(userId, "WALLET_NOT_FOUND")
@@ -38,6 +48,7 @@ class AdminChargeWalletUseCase(
                 AdminChargeItemResult.failed(userId, "UNEXPECTED_ERROR")
             }
         }
+        batch?.complete()
         return AdminChargeResult(results)
     }
 }

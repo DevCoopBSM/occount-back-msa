@@ -47,6 +47,7 @@ class ApiAdviceHandler {
 
             ErrorMessage.USER_ALREADY_EXISTS,
             ErrorMessage.TRANSACTION_IN_PROGRESS,
+            ErrorMessage.ADMIN_WALLET_KEY_CONFLICT,
             ErrorMessage.TEAM_REWARD_KEY_CONFLICT,
             ErrorMessage.TEAM_REWARD_NOT_ELIGIBLE,
             ErrorMessage.TEAM_REWARD_OVERFLOW,
