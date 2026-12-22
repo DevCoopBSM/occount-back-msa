@@ -4,10 +4,14 @@ import devcoop.occount.payment.api.support.ApiAdviceHandler
 import devcoop.occount.payment.application.exception.AdminWalletKeyConflictException
 import devcoop.occount.payment.application.output.AdminWalletBatch
 import devcoop.occount.payment.application.output.AdminWalletBatchRepository
+import devcoop.occount.payment.application.output.AdminWalletBatchHistoryRepository
+import devcoop.occount.payment.application.output.AdminWalletBatchPage
+import devcoop.occount.payment.application.output.AdminWalletBatchSnapshot
 import devcoop.occount.payment.application.output.ChargeLogRepository
 import devcoop.occount.payment.application.output.WalletRepository
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogQueryService
 import devcoop.occount.payment.application.query.wallet.AdminWalletQueryService
+import devcoop.occount.payment.application.usecase.wallet.AdminWalletBatchHistoryService
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeWalletUseCase
 import devcoop.occount.payment.application.usecase.wallet.admincharge.WalletChargeProcessor
 import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductWalletUseCase
@@ -36,17 +40,19 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import java.time.LocalDateTime
+import java.time.Instant
+import java.util.UUID
 import tools.jackson.databind.PropertyNamingStrategies
 import tools.jackson.module.kotlin.jacksonMapperBuilder
 
 class AdminWalletControllerTest {
-    private fun mockMvc(controller: AdminWalletController): MockMvc {
+    private fun mockMvc(controller: AdminWalletController, admin: AuthPrincipal = ADMIN): MockMvc {
         val objectMapper = jacksonMapperBuilder()
             .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
             .build()
         return MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(ApiAdviceHandler())
-            .setCustomArgumentResolvers(PageableHandlerMethodArgumentResolver(), FixedAdminResolver())
+            .setCustomArgumentResolvers(PageableHandlerMethodArgumentResolver(), FixedAdminResolver(admin))
             .setMessageConverters(JacksonJsonHttpMessageConverter(objectMapper))
             .build()
     }
@@ -57,21 +63,43 @@ class AdminWalletControllerTest {
     ): AdminWalletController {
         val chargeLogRepository = FakeChargeLogRepository(logs)
         val walletRepository = InMemoryWalletRepository(wallets)
-        val hashes = mutableMapOf<Pair<Long, java.util.UUID>, ByteArray>()
-        val successes = mutableSetOf<Triple<Long, java.util.UUID, Long>>()
-        val batches = AdminWalletBatchRepository { admin, key, hash ->
-            if (!hashes.getOrPut(admin to key) { hash }.contentEquals(hash)) throw AdminWalletKeyConflictException()
-            AdminWalletBatch { user -> successes.add(Triple(admin, key, user)) }
+        val hashes = mutableMapOf<Pair<Long, UUID>, ByteArray>()
+        val successes = mutableSetOf<Triple<Long, UUID, Long>>()
+        val snapshots = mutableMapOf<Pair<Long, UUID>, AdminWalletBatchSnapshot>()
+        val batches = AdminWalletBatchRepository { admin, key, hash, payload ->
+            val ownerKey = admin to key
+            if (!hashes.getOrPut(ownerKey) { hash }.contentEquals(hash)) throw AdminWalletKeyConflictException()
+            snapshots.putIfAbsent(ownerKey, AdminWalletBatchSnapshot(key, payload, Instant.EPOCH, false, emptyList()))
+            AdminWalletBatch(onComplete = { snapshots[ownerKey] = snapshots.getValue(ownerKey).copy(completed = true) }) { user ->
+                // This MVC fixture has no transaction manager; record only claims that can commit.
+                if (walletRepository.findByUserId(user) == null) {
+                    throw devcoop.occount.payment.application.exception.WalletNotFoundException()
+                }
+                successes.add(Triple(admin, key, user))
+            }
+        }
+        val history = object : AdminWalletBatchHistoryRepository {
+            override fun list(adminId: Long, offset: Long, size: Int): AdminWalletBatchPage {
+                val keys = snapshots.keys.filter { it.first == adminId }
+                val page = keys.drop(offset.toInt()).take(size).mapNotNull { find(it.first, it.second) }
+                return AdminWalletBatchPage(page, keys.size.toLong())
+            }
+
+            override fun find(adminId: Long, key: UUID): AdminWalletBatchSnapshot? = snapshots[adminId to key]?.copy(
+                successfulUserIds = successes.filter { it.first == adminId && it.second == key }.map { it.third },
+            )
         }
         val useCase = AdminChargeWalletUseCase(
             WalletChargeProcessor(walletRepository, chargeLogRepository),
             batches,
         )
+        val deductUseCase = AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, chargeLogRepository), batches)
         return AdminWalletController(
             useCase,
             AdminChargeLogQueryService(chargeLogRepository),
-            AdminDeductWalletUseCase(WalletDeductProcessor(walletRepository, chargeLogRepository), batches),
+            deductUseCase,
             AdminWalletQueryService(walletRepository),
+            AdminWalletBatchHistoryService(history, useCase, deductUseCase),
         )
     }
 
@@ -233,7 +261,33 @@ class AdminWalletControllerTest {
             .andExpect(status().isBadRequest)
     }
 
-    private class FixedAdminResolver : HandlerMethodArgumentResolver {
+    @Test
+    fun `batch history and retry use authenticated owner and preserve the operation key`() {
+        val controller = controller(wallets = listOf(Wallet(1L, 1000)))
+        val key = UUID.randomUUID().toString()
+        val owner = mockMvc(controller)
+        val other = mockMvc(controller, ADMIN.copy(userId = ADMIN.userId + 1))
+        owner.perform(post("/wallet/admin/charge").contentType(MediaType.APPLICATION_JSON)
+            .content("""{"user_ids":[1,2,1],"amount":50,"reason":" test ","operation_key":"$key"}"""))
+            .andExpect(status().isOk)
+        owner.perform(get("/wallet/admin/batches").param("page", "0").param("size", "20"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.total_count").value(1))
+            .andExpect(jsonPath("$.batches[0].operation_key").value(key))
+            .andExpect(jsonPath("$.batches[0].recipient_ids.length()").value(2))
+            .andExpect(jsonPath("$.batches[0].successful_user_ids[0]").value(1))
+        other.perform(get("/wallet/admin/batches")).andExpect(jsonPath("$.total_count").value(0))
+        other.perform(post("/wallet/admin/batches/$key/retry")).andExpect(status().isNotFound)
+        owner.perform(post("/wallet/admin/batches/$key/retry"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.operation_key").value(key))
+            .andExpect(jsonPath("$.action").value("CHARGE"))
+            .andExpect(jsonPath("$.reason").value(" test "))
+            .andExpect(jsonPath("$.completed").value(true))
+            .andExpect(jsonPath("$.successful_user_ids.length()").value(1))
+    }
+
+    private class FixedAdminResolver(private val admin: AuthPrincipal) : HandlerMethodArgumentResolver {
         override fun supportsParameter(parameter: MethodParameter): Boolean =
             parameter.parameterType == AuthPrincipal::class.java
 
@@ -242,7 +296,7 @@ class AdminWalletControllerTest {
             mavContainer: ModelAndViewContainer?,
             webRequest: NativeWebRequest,
             binderFactory: WebDataBinderFactory?,
-        ): Any = ADMIN
+        ): Any = admin
     }
 
     private class FakeChargeLogRepository(initial: List<ChargeLog>) : ChargeLogRepository {

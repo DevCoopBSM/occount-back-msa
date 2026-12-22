@@ -1931,6 +1931,74 @@ paths:
         "403":
           description: 관리자 권한 없음
 
+  /api/v3/wallet/admin/batches:
+    get:
+      tags: [Wallet]
+      operationId: adminListWalletBatches
+      summary: 현재 관리자의 일괄 충전·차감 작업 조회
+      description: >-
+        새로 바인딩된 작업 키가 있는 요청만 생성 시각 내림차순으로 조회합니다. (ADMIN_ONLY)
+        배포 이전에 바인딩된 요청과 작업 키 없는 요청은 표시되지 않습니다. 게이트웨이 응답 제한은 5초입니다.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: 현재 관리자의 일괄 작업 페이지
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [batches, total_count]
+                properties:
+                  batches:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminWalletBatchResponse'
+                  total_count: { type: integer, format: int64 }
+        "401":
+          description: 인증 실패
+        "403":
+          description: 관리자 권한 없음
+
+  /api/v3/wallet/admin/batches/{operationKey}/retry:
+    post:
+      tags: [Wallet]
+      operationId: adminRetryWalletBatch
+      summary: 현재 관리자의 일괄 충전·차감 작업 재시도
+      description: >-
+        요청 본문 없이 원래 UUID와 전체 저장 요청으로 재시도합니다. (ADMIN_ONLY)
+        이미 커밋된 회원은 변경하지 않으며, 목록 이후 다른 요청에서 커밋된 경우도 동일합니다.
+        게이트웨이 응답 제한은 60초입니다.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: operationKey
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 재시도 후 조회한 작업 상태. 일부 또는 전원이 미커밋일 수 있습니다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminWalletBatchResponse'
+        "400":
+          description: 잘못된 작업 UUID
+        "401":
+          description: 인증 실패
+        "403":
+          description: 관리자 권한 없음
+        "404":
+          description: 현재 관리자에게 조회 가능한 작업이 없음
+
   /api/v3/wallet/admin/points:
     get:
       tags: [Wallet]
@@ -3607,6 +3675,29 @@ components:
         point:
           type: integer
           description: 현재 포인트 잔액
+
+    AdminWalletBatchResponse:
+      type: object
+      required: [operation_key, action, amount, reason, created_at, completed, recipient_ids, successful_user_ids]
+      properties:
+        operation_key: { type: string, format: uuid }
+        action: { type: string, enum: [CHARGE, DEDUCT] }
+        amount: { type: integer }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+        completed:
+          type: boolean
+          description: >-
+            최초 처리 또는 복구 재시도가 전체 대상에 대해 결과를 반환할 단계까지 끝났음을 뜻합니다.
+            전체 성공과는 별개입니다. 성공 목록에 없는 대상은 완료 시 실패 또는 미확인, 미완료 시 미확인입니다.
+        recipient_ids:
+          type: array
+          items: { type: integer, format: int64 }
+          description: 처음 요청에서 등장한 순서대로 중복을 제거한 대상 ID
+        successful_user_ids:
+          type: array
+          items: { type: integer, format: int64 }
+          description: 지갑 변경 및 이력과 함께 성공 표식이 커밋된 대상 ID
 
     AdminChargeWalletRequest:
       type: object

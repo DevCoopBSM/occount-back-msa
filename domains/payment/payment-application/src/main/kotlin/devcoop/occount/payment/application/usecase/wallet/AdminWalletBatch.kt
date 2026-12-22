@@ -1,6 +1,7 @@
 package devcoop.occount.payment.application.usecase.wallet
 
 import devcoop.occount.payment.application.output.AdminWalletBatch
+import devcoop.occount.payment.application.output.AdminWalletBatchPayload
 import devcoop.occount.payment.application.output.AdminWalletBatchRepository
 import java.security.MessageDigest
 import java.util.UUID
@@ -8,13 +9,12 @@ import java.util.UUID
 internal fun AdminWalletBatchRepository.bindBatch(
     adminId: Long,
     key: UUID?,
-    action: String,
-    recipients: List<Long>,
-    amount: Int,
-    reason: String,
+    payload: AdminWalletBatchPayload,
 ): AdminWalletBatch? {
     if (key == null) return null
-    // Recipients are already distinct; ordering affects only the report. Reason is exact, including whitespace.
-    val payload = "$action:$amount:${recipients.sorted().joinToString(",")}:$reason"
-    return bind(adminId, key, MessageDigest.getInstance("SHA-256").digest(payload.toByteArray()))
+    // Keep the existing key equivalence rules; persist the first submitted payload as-is.
+    val recipients = payload.userIds.toSortedSet().joinToString(",")
+    val canonical = "${payload.action}:${payload.amount}:$recipients:${payload.reason}"
+    val hash = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
+    return bind(adminId, key, hash, payload)
 }

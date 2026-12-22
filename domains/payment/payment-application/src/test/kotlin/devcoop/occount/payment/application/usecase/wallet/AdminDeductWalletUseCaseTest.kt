@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AdminDeductWalletUseCaseTest {
-    private val legacy = AdminWalletBatchRepository { _, _, _ -> error("Unkeyed requests must not bind a batch") }
+    private val legacy = AdminWalletBatchRepository { _, _, _, _ -> error("Unkeyed requests must not bind a batch") }
 
     private fun useCaseWith(
         walletRepository: FakeWalletRepository,
