@@ -48,11 +48,24 @@ For pull requests:
 - Update kiosks before enabling order token enforcement. Stop accepting new orders and let active orders finish before switching the order API. Old guest orders have no token and cannot use the protected endpoints after cutover; historical records are retained.
 - Route external order traffic only through the gateway, which supplies the trusted user ID. Do not log order access headers or guest creation response bodies.
 
-## Admin receipt deployment
+## Administrator grant deployment
 
-- Gateway and order-api must share the existing high-entropy Base64 `JWT_SECRET_KEY` (at least 32 decoded bytes) and synchronized clocks. Never use the local Compose key in production. Keep order-api private.
-- Deploy order-api first, then the gateway. Old gateways authenticate users but do not issue the signed admin receipt proof, so the new route returns 403 through them even for administrators. Enable the admin UI only after all gateways have rolled out.
-- The gateway replaces client-supplied proof headers and signs the authenticated user ID, order ID and timestamp only for web admins. The order service rejects missing, invalid or expired proofs before lookup (30-second lifetime, up to 5 seconds of forward clock skew). Do not log or expose `X-Admin-Receipt-Proof`; protect internal traffic against interception.
+- Set `ADMIN_GRANT_PRIVATE_KEY` to the single-line standard Base64 encoding of an Ed25519 PKCS#8 DER private key. Inject it **only** into `api-gateway`. In Helm, use a separate Secret with explicit gateway-only `secretEnv`, never the shared application Secret loaded by `envFrom`.
+- Set `ADMIN_GRANT_PUBLIC_KEY` to the matching single-line standard Base64 X.509 SubjectPublicKeyInfo DER public key in `order-api` and `payment-api` only. Do not reuse `JWT_SECRET_KEY` for grants. Compose requires an explicit high-entropy Base64 `JWT_SECRET_KEY` (at least 32 decoded bytes); `openssl rand -base64 32` generates one for local development. Order and payment no longer need the JWT secret. In production, remove it from their environments as well; a workload that holds the JWT signing secret is part of the gateway's authentication trust boundary.
+- For local development, generate a dedicated pair outside the repository and Docker build context (requires OpenSSL with Ed25519 support):
+
+  ```sh
+  umask 077
+  openssl genpkey -algorithm ED25519 -out admin-grant.pem
+  openssl pkcs8 -topk8 -nocrypt -in admin-grant.pem -outform DER | openssl base64 -A
+  openssl pkey -in admin-grant.pem -pubout -outform DER | openssl base64 -A
+  ```
+
+  Store the first output in `ADMIN_GRANT_PRIVATE_KEY` and the second in `ADMIN_GRANT_PUBLIC_KEY`; never commit the key file or environment file. Supply these through the Compose environment or a local `.env`.
+- Compose does not publish host ports for order-api or payment-api; send external requests to the gateway (port 8080 by default). In production, keep both downstream APIs private and protect internal transport. Do not log or expose `X-Admin-Grant`.
+- The gateway discards client-supplied grant headers. It signs only after authenticating a web admin for receipts or an admin under the existing wallet policy for batch list/retry. Grants bind the version, audience, method, operation, authenticated user, and applicable order ID or retry UUID. Services verify before lookup or processing. Synchronize clocks: grants last 30 seconds and accept up to 5 seconds of future skew.
+- Provision both keys before cutover. Upgrade order-api and payment-api first to enforce the service boundary, then upgrade every gateway. Until both sides are updated and the keys match, affected endpoints can return 403; missing or malformed grant keys do not disable unrelated APIs. Coordinate key rotation across the gateway and both verifiers; there is no overlapping-key mode.
+- Verify through the gateway: a web admin can read a known completed receipt (`200`, `Cache-Control: no-store`), and wallet admins can list or retry their own batches. A non-admin receives `403`; when the grant key is absent on a test deployment, the three protected operations fail closed while gateway health and unrelated authenticated operations remain available.
 
 ## Team rewards and leave requests
 

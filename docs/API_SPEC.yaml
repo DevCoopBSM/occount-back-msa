@@ -1633,6 +1633,7 @@ paths:
         웹 로그인 토큰(`ACCESS_TOKEN`)이면서 `ROLE_ADMIN`인 경우에만 허용합니다.
         다른 회원 및 비회원 주문을 포함하여 `COMPLETED` 주문의 영수증을 조회합니다.
         키오스크 토큰, 주문 토큰, 사용자 ID 또는 권한 헤더만으로는 조회할 수 없습니다.
+        게이트웨이가 주문 서비스에 내부 인증을 전달하며, 클라이언트는 별도 헤더를 설정하지 않습니다.
         주문 ID를 사용하며 결제 로그 ID로 조회하지 않습니다. 응답을 저장하지 마세요.
       security:
         - BearerAuth: []
@@ -1876,6 +1877,15 @@ paths:
           description: 인증 실패
         "403":
           description: 관리자 권한 없음
+        "503":
+          description: 게이트웨이의 일괄 작업 동시 처리 한도 초과. 이번 요청은 결제 서비스로 전달되지 않음.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: string, enum: [WALLET_BATCH_BUSY] }
 
   /api/v3/wallet/admin/deduct:
     post:
@@ -1930,6 +1940,8 @@ paths:
           description: 인증 실패
         "403":
           description: 관리자 권한 없음
+        "503":
+          $ref: '#/paths/~1api~1v3~1wallet~1admin~1charge/post/responses/503'
 
   /api/v3/wallet/admin/batches:
     get:
@@ -1938,6 +1950,7 @@ paths:
       summary: 현재 관리자의 일괄 충전·차감 작업 조회
       description: >-
         새로 바인딩된 작업 키가 있는 요청만 생성 시각 내림차순으로 조회합니다. (ADMIN_ONLY)
+        게이트웨이가 결제 서비스에 내부 인증을 전달하며, 클라이언트는 별도 헤더를 설정하지 않습니다.
         배포 이전에 바인딩된 요청과 작업 키 없는 요청은 표시되지 않습니다. 게이트웨이 응답 제한은 5초입니다.
       security:
         - BearerAuth: []
@@ -1965,7 +1978,7 @@ paths:
         "401":
           description: 인증 실패
         "403":
-          description: 관리자 권한 없음
+          description: 관리자 권한이 없거나 게이트웨이의 관리자 인증을 확인할 수 없음
 
   /api/v3/wallet/admin/batches/{operationKey}/retry:
     post:
@@ -1974,6 +1987,7 @@ paths:
       summary: 현재 관리자의 일괄 충전·차감 작업 재시도
       description: >-
         요청 본문 없이 원래 UUID와 전체 저장 요청으로 재시도합니다. (ADMIN_ONLY)
+        게이트웨이가 결제 서비스에 내부 인증을 전달하며, 클라이언트는 별도 헤더를 설정하지 않습니다.
         이미 커밋된 회원은 변경하지 않으며, 목록 이후 다른 요청에서 커밋된 경우도 동일합니다.
         게이트웨이 응답 제한은 60초입니다.
       security:
@@ -1995,9 +2009,11 @@ paths:
         "401":
           description: 인증 실패
         "403":
-          description: 관리자 권한 없음
+          description: 관리자 권한이 없거나 게이트웨이의 관리자 인증을 확인할 수 없음
         "404":
           description: 현재 관리자에게 조회 가능한 작업이 없음
+        "503":
+          $ref: '#/paths/~1api~1v3~1wallet~1admin~1charge/post/responses/503'
 
   /api/v3/wallet/admin/points:
     get:
