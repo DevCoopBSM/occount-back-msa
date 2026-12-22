@@ -74,6 +74,18 @@ class AuthenticationPolicyTest {
     }
 
     @Test
+    fun `wallet admin batch history and retry require admin`() {
+        assertEquals(
+            AuthenticationRule.Access.ADMIN_ONLY,
+            policy.resolveAccess(HttpMethod.GET, "/api/v3/wallet/admin/batches"),
+        )
+        assertEquals(
+            AuthenticationRule.Access.ADMIN_ONLY,
+            policy.resolveAccess(HttpMethod.POST, "/api/v3/wallet/admin/batches/ac2391e9-bdc2-4efd-848e-9c00f4894e4b/retry"),
+        )
+    }
+
+    @Test
     fun `inquiry admin list requires admin`() {
         assertEquals(
             AuthenticationRule.Access.ADMIN_ONLY,

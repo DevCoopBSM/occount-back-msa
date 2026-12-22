@@ -6,11 +6,14 @@ import devcoop.occount.payment.api.dto.request.AdminChargeWalletRequest
 import devcoop.occount.payment.api.dto.request.AdminDeductWalletRequest
 import devcoop.occount.payment.api.dto.response.AdminChargeWalletResponse
 import devcoop.occount.payment.api.dto.response.AdminDeductWalletResponse
+import devcoop.occount.payment.api.dto.response.AdminWalletBatchListResponse
+import devcoop.occount.payment.api.dto.response.AdminWalletBatchResponse
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogListResponse
 import devcoop.occount.payment.application.query.chargelog.AdminChargeLogQueryService
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeCommand
 import devcoop.occount.payment.application.query.wallet.AdminWalletListResponse
 import devcoop.occount.payment.application.query.wallet.AdminWalletQueryService
+import devcoop.occount.payment.application.usecase.wallet.AdminWalletBatchHistoryService
 import devcoop.occount.payment.application.usecase.wallet.admincharge.AdminChargeWalletUseCase
 import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductCommand
 import devcoop.occount.payment.application.usecase.wallet.admindeduct.AdminDeductWalletUseCase
@@ -20,11 +23,14 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import org.springframework.data.web.PageableDefault
+import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.server.ResponseStatusException
 
 /**
  * 관리자 전용 지갑(포인트) 운영 API.
@@ -37,6 +43,7 @@ class AdminWalletController(
     private val adminChargeLogQueryService: AdminChargeLogQueryService,
     private val adminDeductWalletUseCase: AdminDeductWalletUseCase,
     private val adminWalletQueryService: AdminWalletQueryService,
+    private val adminWalletBatchHistoryService: AdminWalletBatchHistoryService,
 ) {
     companion object {
         private const val MAX_PAGE_SIZE = 100
@@ -78,6 +85,26 @@ class AdminWalletController(
             ),
         )
         return AdminDeductWalletResponse.from(result)
+    }
+
+    @GetMapping("/admin/batches")
+    fun findBatches(
+        @AuthUser principal: AuthPrincipal,
+        @PageableDefault(size = 20) pageable: Pageable,
+    ): AdminWalletBatchListResponse {
+        val size = pageable.pageSize.coerceAtMost(MAX_PAGE_SIZE)
+        val page = adminWalletBatchHistoryService.list(principal.userId, pageable.pageNumber.toLong() * size, size)
+        return AdminWalletBatchListResponse(page.batches.map(AdminWalletBatchResponse::from), page.totalCount)
+    }
+
+    @PostMapping("/admin/batches/{operationKey}/retry")
+    fun retryBatch(
+        @AuthUser principal: AuthPrincipal,
+        @PathVariable operationKey: UUID,
+    ): AdminWalletBatchResponse {
+        val batch = adminWalletBatchHistoryService.retry(principal.userId, operationKey)
+            ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
+        return AdminWalletBatchResponse.from(batch)
     }
 
     @GetMapping("/admin/points")

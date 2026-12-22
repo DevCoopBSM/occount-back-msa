@@ -2,6 +2,8 @@ package devcoop.occount.payment.application.usecase.wallet.admincharge
 
 import devcoop.occount.core.common.exception.BusinessBaseException
 import devcoop.occount.payment.application.exception.WalletNotFoundException
+import devcoop.occount.payment.application.output.AdminWalletBatchAction
+import devcoop.occount.payment.application.output.AdminWalletBatchPayload
 import devcoop.occount.payment.application.output.AdminWalletBatchRepository
 import devcoop.occount.payment.application.usecase.wallet.bindBatch
 import org.slf4j.LoggerFactory
@@ -27,7 +29,8 @@ class AdminChargeWalletUseCase(
     fun charge(command: AdminChargeCommand): AdminChargeResult {
         val recipients = command.userIds.distinct()
         val batch = batches.bindBatch(
-            command.adminId, command.operationKey, "CHARGE", recipients, command.amount, command.reason,
+            command.adminId, command.operationKey,
+            AdminWalletBatchPayload(AdminWalletBatchAction.CHARGE, command.userIds, command.amount, command.reason),
         )
         val results = recipients.map { userId ->
             try {
@@ -45,6 +48,7 @@ class AdminChargeWalletUseCase(
                 AdminChargeItemResult.failed(userId, "UNEXPECTED_ERROR")
             }
         }
+        batch?.complete()
         return AdminChargeResult(results)
     }
 }
