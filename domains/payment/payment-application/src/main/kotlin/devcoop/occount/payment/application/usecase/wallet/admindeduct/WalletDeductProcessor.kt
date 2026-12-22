@@ -1,6 +1,7 @@
 package devcoop.occount.payment.application.usecase.wallet.admindeduct
 
 import devcoop.occount.payment.application.exception.WalletNotFoundException
+import devcoop.occount.payment.application.output.AdminWalletBatch
 import devcoop.occount.payment.application.output.ChargeLogRepository
 import devcoop.occount.payment.application.output.WalletRepository
 import devcoop.occount.payment.domain.wallet.ChargeLog
@@ -20,7 +21,8 @@ class WalletDeductProcessor(
     private val chargeLogRepository: ChargeLogRepository,
 ) {
     @Transactional
-    fun deduct(userId: Long, amount: Int, reason: String, adminId: Long) {
+    fun deduct(userId: Long, amount: Int, reason: String, adminId: Long, batch: AdminWalletBatch?) {
+        if (batch != null && !batch.claim(userId)) return
         val wallet = walletRepository.findByUserId(userId) ?: throw WalletNotFoundException()
 
         val beforePoint = wallet.point

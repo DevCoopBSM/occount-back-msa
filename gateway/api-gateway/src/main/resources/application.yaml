@@ -59,6 +59,13 @@ spring:
                 - Path=/api/v3/orders/**
               metadata:
                 response-timeout: 35000
+            - id: wallet-admin-batch
+              uri: ${PAYMENT_API_URL}
+              predicates:
+                - Method=POST
+                - Path=/api/v3/wallet/admin/charge,/api/v3/wallet/admin/deduct
+              metadata:
+                response-timeout: 35000
             - id: wallet-api
               uri: ${PAYMENT_API_URL}
               predicates:

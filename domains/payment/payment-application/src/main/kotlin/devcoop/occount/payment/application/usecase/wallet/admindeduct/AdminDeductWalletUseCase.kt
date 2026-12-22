@@ -2,6 +2,8 @@ package devcoop.occount.payment.application.usecase.wallet.admindeduct
 
 import devcoop.occount.core.common.exception.BusinessBaseException
 import devcoop.occount.payment.application.exception.WalletNotFoundException
+import devcoop.occount.payment.application.output.AdminWalletBatchRepository
+import devcoop.occount.payment.application.usecase.wallet.bindBatch
 import org.slf4j.LoggerFactory
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.stereotype.Service
@@ -16,15 +18,20 @@ import org.springframework.stereotype.Service
 @Service
 class AdminDeductWalletUseCase(
     private val walletDeductProcessor: WalletDeductProcessor,
+    private val batches: AdminWalletBatchRepository,
 ) {
     companion object {
         private val log = LoggerFactory.getLogger(AdminDeductWalletUseCase::class.java)
     }
 
     fun deduct(command: AdminDeductCommand): AdminDeductResult {
-        val results = command.userIds.distinct().map { userId ->
+        val recipients = command.userIds.distinct()
+        val batch = batches.bindBatch(
+            command.adminId, command.operationKey, "DEDUCT", recipients, command.amount, command.reason,
+        )
+        val results = recipients.map { userId ->
             try {
-                walletDeductProcessor.deduct(userId, command.amount, command.reason, command.adminId)
+                walletDeductProcessor.deduct(userId, command.amount, command.reason, command.adminId, batch)
                 AdminDeductItemResult.deducted(userId)
             } catch (e: WalletNotFoundException) {
                 AdminDeductItemResult.failed(userId, "WALLET_NOT_FOUND")

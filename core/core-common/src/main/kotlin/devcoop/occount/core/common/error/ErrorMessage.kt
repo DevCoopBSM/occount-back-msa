@@ -105,6 +105,7 @@ enum class ErrorMessage(
     TEAM_REWARD_TEAM_NOT_FOUND("리워드를 지급할 팀을 찾을 수 없습니다."),
     TEAM_REWARD_WALLET_NOT_FOUND("팀 포인트 지갑을 찾을 수 없습니다."),
     TEAM_REWARD_NOT_ELIGIBLE("현재 리워드를 지급할 수 없는 팀입니다."),
+    ADMIN_WALLET_KEY_CONFLICT("다른 지갑 작업에 사용된 요청 키입니다."),
     TEAM_REWARD_KEY_CONFLICT("다른 거래에 사용된 리워드 요청 키입니다."),
     TEAM_REWARD_OVERFLOW("팀 포인트 잔액 또는 지급 회차가 허용 범위를 초과합니다."),
     TEAM_REWARD_ELIGIBILITY_UNAVAILABLE("팀 리워드 지급 자격을 확인할 수 없습니다."),
